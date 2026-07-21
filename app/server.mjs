@@ -1,0 +1,449 @@
+// inbox-sweep server — serves the card UI, owns filesystem state mutations
+// triggered from the UI, and sends approved replies over Gmail SMTP.
+// Zero dependencies: node:http + node:tls only.
+
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import tls from 'node:tls';
+import { spawn } from 'node:child_process';
+import os from 'node:os';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '..');
+const STATE = path.join(ROOT, 'state');
+const CARDS = path.join(STATE, 'cards');
+const PORT = Number(process.env.PORT || 4177);
+
+// state/ is gitignored (personal email data); recreate the skeleton so a fresh
+// clone runs without it.
+fs.mkdirSync(CARDS, { recursive: true });
+
+function loadEnv() {
+  const env = {};
+  const p = path.join(ROOT, '.env');
+  if (fs.existsSync(p)) {
+    for (const line of fs.readFileSync(p, 'utf8').split('\n')) {
+      const m = line.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/);
+      if (m && m[2]) env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+    }
+  }
+  return env;
+}
+
+function appendLog(entry) {
+  fs.appendFileSync(
+    path.join(STATE, 'log.jsonl'),
+    JSON.stringify({ ts: new Date().toISOString(), ...entry }) + '\n'
+  );
+}
+
+function cardFile(id) {
+  return path.join(CARDS, `card-${String(id).padStart(2, '0')}.json`);
+}
+
+function readCards() {
+  if (!fs.existsSync(CARDS)) return [];
+  return fs
+    .readdirSync(CARDS)
+    .filter((f) => /^card-\d+\.json$/.test(f))
+    .map((f) => JSON.parse(fs.readFileSync(path.join(CARDS, f), 'utf8')))
+    .sort((a, b) => a.id - b.id);
+}
+
+function readCard(id) {
+  const p = cardFile(id);
+  if (!fs.existsSync(p)) return null;
+  return JSON.parse(fs.readFileSync(p, 'utf8'));
+}
+
+function saveCard(card) {
+  fs.writeFileSync(cardFile(card.id), JSON.stringify(card, null, 2) + '\n');
+}
+
+const CLEARED_STATUSES = new Set(['sent', 'done', 'skipped', 'archived']);
+
+function touch(card, actor, event, detail) {
+  card.history.push({ ts: new Date().toISOString(), actor, event, ...(detail ? { detail } : {}) });
+  // stamp when a card enters a cleared state so prune.mjs can age it precisely
+  if (CLEARED_STATUSES.has(card.status)) { if (!card.clearedAt) card.clearedAt = new Date().toISOString(); }
+  else delete card.clearedAt;
+  saveCard(card);
+  appendLog({ actor, event, cardId: card.id, subject: card.subject, ...(detail ? { detail } : {}) });
+}
+
+// ---------- minimal SMTP client (smtp.gmail.com:465, AUTH LOGIN) ----------
+
+function encodeHeader(text) {
+  return /[^\x20-\x7e]/.test(text) ? `=?UTF-8?B?${Buffer.from(text, 'utf8').toString('base64')}?=` : text;
+}
+
+function smtpSend({ user, pass, to, cc = [], subject, body }) {
+  return new Promise((resolve, reject) => {
+    const rcpts = [...to, ...cc];
+    const msg = [
+      `From: ${user}`,
+      `To: ${to.join(', ')}`,
+      cc.length ? `Cc: ${cc.join(', ')}` : null,
+      `Subject: ${encodeHeader(subject)}`,
+      `Date: ${new Date().toUTCString()}`,
+      `Message-ID: <sweep-${Date.now()}-${Math.random().toString(36).slice(2)}@gmail.com>`,
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset=utf-8',
+      'Content-Transfer-Encoding: 8bit',
+      '',
+      body,
+    ]
+      .filter((l) => l !== null)
+      .join('\r\n')
+      .replace(/\r?\n/g, '\r\n')
+      .replace(/^\./gm, '..');
+
+    const script = [
+      { expect: 220, send: 'EHLO inbox-sweep.local' },
+      { expect: 250, send: 'AUTH LOGIN' },
+      { expect: 334, send: Buffer.from(user).toString('base64') },
+      { expect: 334, send: Buffer.from(pass).toString('base64') },
+      { expect: 235, send: `MAIL FROM:<${user}>` },
+      ...rcpts.map((r) => ({ expect: 250, send: `RCPT TO:<${r}>` })),
+      { expect: 250, send: 'DATA' },
+      { expect: 354, send: msg + '\r\n.' },
+      { expect: 250, send: 'QUIT', last: true },
+    ];
+
+    const sock = tls.connect(465, 'smtp.gmail.com', { servername: 'smtp.gmail.com' });
+    sock.setTimeout(20000, () => fail(new Error('SMTP timeout')));
+    let buf = '';
+    let step = 0;
+    let settled = false;
+
+    function fail(err) {
+      if (settled) return;
+      settled = true;
+      sock.destroy();
+      reject(err);
+    }
+
+    sock.on('error', fail);
+    sock.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      // response complete when the last line is "NNN <text>" (space, not dash)
+      const lines = buf.split('\r\n').filter(Boolean);
+      const lastLine = lines[lines.length - 1];
+      if (!lastLine || !/^\d{3} /.test(lastLine)) return;
+      const code = Number(lastLine.slice(0, 3));
+      const current = script[step];
+      buf = '';
+      if (!current) return;
+      if (code !== current.expect) {
+        return fail(new Error(`SMTP step ${step}: expected ${current.expect}, got "${lastLine}"`));
+      }
+      if (current.last) {
+        settled = true;
+        sock.end();
+        return resolve();
+      }
+      sock.write(current.send + '\r\n');
+      step += 1;
+      // after the final write (QUIT queued as next expect), resolve on its 250 above
+      if (step === script.length) {
+        settled = true;
+        sock.end();
+        resolve();
+      }
+    });
+  });
+}
+
+// ---------- minimal IMAP client (imap.gmail.com:993) for archive/undo ----------
+// Archive on Gmail = remove the \Inbox label. Undo = add it back. Uses the
+// X-GM-LABELS extension so nothing is moved or trashed. Same app password as SMTP.
+
+function thridDecimal(hexThreadId) {
+  return BigInt('0x' + hexThreadId).toString();
+}
+
+function imapLabelThreads({ user, pass, threadIds, unarchive = false }) {
+  return new Promise((resolve, reject) => {
+    const sock = tls.connect(993, 'imap.gmail.com', { servername: 'imap.gmail.com' });
+    sock.setTimeout(25000, () => fail(new Error('IMAP timeout')));
+    let buf = '';
+    let tagN = 0;
+    const queue = [];
+    let settled = false;
+    let greeted = false;
+
+    function fail(err) {
+      if (settled) return;
+      settled = true;
+      sock.destroy();
+      reject(err);
+    }
+
+    function send(command) {
+      return new Promise((res, rej) => {
+        const tag = 'A' + ++tagN;
+        queue.push({ tag, res, rej, lines: [] });
+        sock.write(tag + ' ' + command + '\r\n');
+      });
+    }
+
+    sock.on('error', fail);
+    sock.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      let idx;
+      while ((idx = buf.indexOf('\r\n')) >= 0) {
+        const line = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        if (!greeted) { greeted = true; run().catch(fail); continue; }
+        const cur = queue[0];
+        if (!cur) continue;
+        const m = line.match(/^(A\d+) (OK|NO|BAD)\b ?(.*)$/);
+        if (m && m[1] === cur.tag) {
+          queue.shift();
+          if (m[2] === 'OK') cur.res({ lines: cur.lines });
+          else cur.rej(new Error(`${cur.tag} ${m[2]}: ${m[3]}`));
+        } else {
+          cur.lines.push(line);
+        }
+      }
+    });
+
+    function parseSearch(lines) {
+      for (const l of lines) {
+        const m = l.match(/^\* SEARCH(.*)$/);
+        if (m) return m[1].trim().split(/\s+/).filter(Boolean);
+      }
+      return [];
+    }
+
+    async function run() {
+      try {
+        await send(`LOGIN "${user}" "${pass}"`);
+        const box = unarchive ? '"[Gmail]/All Mail"' : 'INBOX';
+        await send(`SELECT ${box}`);
+        let touched = 0;
+        for (const tid of threadIds) {
+          const r = await send(`UID SEARCH X-GM-THRID ${thridDecimal(tid)}`);
+          const uids = parseSearch(r.lines);
+          if (!uids.length) continue;
+          const op = unarchive ? '+X-GM-LABELS (\\Inbox)' : '-X-GM-LABELS (\\Inbox)';
+          await send(`UID STORE ${uids.join(',')} ${op}`);
+          touched += 1;
+        }
+        await send('LOGOUT').catch(() => {});
+        settled = true;
+        sock.end();
+        resolve({ touched });
+      } catch (e) {
+        fail(e);
+      }
+    }
+  });
+}
+
+function cardThreadIds(card) {
+  return (card.kind === 'bulk' ? card.threads.map((t) => t.threadId) : [card.threadId]).filter(Boolean);
+}
+
+// ---------- AI draft rewrite via headless claude CLI ----------
+// Uses your existing `claude` login (your subscription, no per-token billing).
+// Cold-starts ~7s per rewrite — that floor is the CLI boot + auth, not the model.
+
+const CLAUDE_BIN = process.env.CLAUDE_BIN
+  || [path.join(os.homedir(), '.local/bin/claude'), '/usr/local/bin/claude', '/opt/homebrew/bin/claude']
+    .find((p) => fs.existsSync(p))
+  || 'claude';
+
+const REWRITE_SYSTEM =
+  'You rewrite one email draft body. Apply the instruction. Follow the style rules exactly. ' +
+  'Output ONLY the new email body, greeting through sign-off. No commentary, no subject line, no quoting of these instructions.';
+
+function rewritePrompt(card, instruction) {
+  const voicePath = path.join(ROOT, 'voice', 'voice.md');
+  const voice = fs.existsSync(voicePath) ? fs.readFileSync(voicePath, 'utf8') : '';
+  return [
+    '--- STYLE RULES ---',
+    voice,
+    '--- EMAIL BEING REPLIED TO ---',
+    `From: ${card.from}`,
+    `Subject: ${card.subject}`,
+    `Context: ${card.summary}`,
+    '',
+    '--- CURRENT DRAFT BODY ---',
+    card.draft.body,
+    '',
+    '--- INSTRUCTION ---',
+    instruction,
+  ].join('\n');
+}
+
+function aiRewrite(card, instruction) {
+  const prompt = REWRITE_SYSTEM + '\n\n' + rewritePrompt(card, instruction);
+
+  return new Promise((resolve, reject) => {
+    const child = spawn(CLAUDE_BIN, ['-p', '--model', 'haiku'], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      timeout: 90000,
+    });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (c) => (out += c));
+    child.stderr.on('data', (c) => (err += c));
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code !== 0) return reject(new Error(`claude CLI exited ${code}: ${err.slice(0, 200)}`));
+      const body = out.trim();
+      if (!body) return reject(new Error('claude CLI returned empty draft'));
+      resolve(body);
+    });
+    child.stdin.write(prompt);
+    child.stdin.end();
+  });
+}
+
+// ---------- HTTP ----------
+
+function json(res, code, obj) {
+  res.writeHead(code, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(obj));
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', (c) => (data += c));
+    req.on('end', () => {
+      try {
+        resolve(data ? JSON.parse(data) : {});
+      } catch (e) {
+        reject(e);
+      }
+    });
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://localhost:${PORT}`);
+
+  if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(fs.readFileSync(path.join(HERE, 'ui', 'index.html')));
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/state') {
+    const env = loadEnv();
+    const sweepPath = path.join(STATE, 'sweep.json');
+    json(res, 200, {
+      sweep: fs.existsSync(sweepPath) ? JSON.parse(fs.readFileSync(sweepPath, 'utf8')) : null,
+      cards: readCards(),
+      smtpReady: Boolean(env.GMAIL_USER && env.GMAIL_APP_PASSWORD),
+    });
+    return;
+  }
+
+  const actionMatch = url.pathname.match(/^\/api\/card\/(\d+)\/action$/);
+  if (req.method === 'POST' && actionMatch) {
+    const card = readCard(Number(actionMatch[1]));
+    if (!card) return json(res, 404, { error: 'no such card' });
+    const { action } = await readBody(req).catch(() => ({}));
+
+    try {
+      if (action === 'send') {
+        if (!card.draft) return json(res, 400, { error: 'card has no draft' });
+        const env = loadEnv();
+        if (!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD) {
+          return json(res, 400, { error: 'SMTP not configured — fill .env (see .env.example)' });
+        }
+        await smtpSend({
+          user: env.GMAIL_USER,
+          pass: env.GMAIL_APP_PASSWORD.replace(/\s+/g, ''),
+          to: card.draft.to,
+          cc: card.draft.cc || [],
+          subject: card.draft.subject,
+          body: card.draft.body,
+        });
+        card.status = 'sent';
+        touch(card, 'user:ui', 'sent', `to ${card.draft.to.join(', ')}`);
+      } else if (action === 'done') {
+        card.status = 'done';
+        touch(card, 'user:ui', 'marked done');
+      } else if (action === 'skip') {
+        card.status = 'skipped';
+        touch(card, 'user:ui', 'skipped');
+      } else if (action === 'archive') {
+        const env = loadEnv();
+        const tids = cardThreadIds(card);
+        if (env.GMAIL_USER && env.GMAIL_APP_PASSWORD) {
+          await imapLabelThreads({ user: env.GMAIL_USER, pass: env.GMAIL_APP_PASSWORD.replace(/\s+/g, ''), threadIds: tids });
+          card.status = 'archived';
+          touch(card, 'user:ui', 'archived in gmail', `${tids.length} thread(s)`);
+        } else {
+          card.status = 'archive_queued';
+          touch(card, 'user:ui', 'archive queued (no imap creds — say "apply archives")', `${tids.length} thread(s)`);
+        }
+      } else if (action === 'undo_archive') {
+        const env = loadEnv();
+        const tids = cardThreadIds(card);
+        if (card.status === 'archived' && env.GMAIL_USER && env.GMAIL_APP_PASSWORD) {
+          await imapLabelThreads({ user: env.GMAIL_USER, pass: env.GMAIL_APP_PASSWORD.replace(/\s+/g, ''), threadIds: tids, unarchive: true });
+          card.status = 'pending'; // set before touch() — touch() is what persists the file
+          touch(card, 'user:ui', 'un-archived in gmail', `${tids.length} thread(s)`);
+        } else {
+          card.status = 'pending';
+          touch(card, 'user:ui', 'archive undone (was queued)');
+        }
+      } else if (action === 'reopen') {
+        card.status = 'pending';
+        touch(card, 'user:ui', 'reopened');
+      } else {
+        return json(res, 400, { error: `unknown action "${action}"` });
+      }
+      json(res, 200, { ok: true, card });
+    } catch (e) {
+      appendLog({ actor: 'server', event: 'action failed', cardId: card.id, detail: String(e.message || e) });
+      json(res, 500, { error: String(e.message || e) });
+    }
+    return;
+  }
+
+  const tweakMatch = url.pathname.match(/^\/api\/card\/(\d+)\/tweak$/);
+  if (req.method === 'POST' && tweakMatch) {
+    const card = readCard(Number(tweakMatch[1]));
+    if (!card || !card.draft) return json(res, 404, { error: 'no such draft' });
+    const { instruction } = await readBody(req).catch(() => ({}));
+    if (!instruction || !instruction.trim()) return json(res, 400, { error: 'empty instruction' });
+    try {
+      appendLog({ actor: 'user:ui', event: 'tweak requested', cardId: card.id, detail: instruction });
+      const body = await aiRewrite(card, instruction.trim());
+      card.draft.body = body;
+      touch(card, 'claude:cli', 'draft rewritten', `instruction: ${instruction.trim()}`);
+      json(res, 200, { ok: true, body });
+    } catch (e) {
+      appendLog({ actor: 'server', event: 'tweak failed', cardId: card.id, detail: String(e.message || e) });
+      json(res, 500, { error: String(e.message || e) });
+    }
+    return;
+  }
+
+  const draftMatch = url.pathname.match(/^\/api\/card\/(\d+)\/draft$/);
+  if (req.method === 'POST' && draftMatch) {
+    const card = readCard(Number(draftMatch[1]));
+    if (!card || !card.draft) return json(res, 404, { error: 'no such draft' });
+    const { body } = await readBody(req).catch(() => ({}));
+    if (typeof body === 'string' && body.trim() && body !== card.draft.body) {
+      card.draft.body = body;
+      touch(card, 'user:ui', 'draft edited inline');
+    }
+    return json(res, 200, { ok: true });
+  }
+
+  json(res, 404, { error: 'not found' });
+});
+
+server.listen(PORT, () => {
+  appendLog({ actor: 'server', event: 'server started', detail: `port ${PORT}` });
+  console.log(`inbox-sweep on http://localhost:${PORT}`);
+});

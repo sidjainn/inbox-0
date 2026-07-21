@@ -1,0 +1,23 @@
+# Secrets — never commit. Keep .env local even if you add a git remote.
+.env
+.env.*
+!.env.example
+
+# Personal writing voice — keep local; commit the example template.
+voice/voice.md
+!voice/voice.example.md
+
+
+# Personal email data written by the app (cards, sweep state, audit log,
+# pruned-card archive). Stays local; the server recreates state/ on startup.
+/state/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# macOS / editor cruft
+.DS_Store
+*.swp
+.idea/
+.vscode/
