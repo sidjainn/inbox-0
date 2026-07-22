@@ -30,6 +30,14 @@ Say "run a sweep" / "sweep again" → invoke the **`inbox-sweep` skill** and fol
 - `apply archives` — for every `archive_queued` card: `unlabel_thread(threadId, ["INBOX"])` for each thread (bulk cards: every entry in `threads`), set `archived`, log each. Report the count.
 - `accept/decline invite (card N)` — calendar `respond_to_event`, update the card, log.
 
+## Committing
+
+**One commit per item.** If a turn fixes a bug, removes a line of UI, and updates docs, that's three commits — not one "address feedback" commit. Each should stand alone: someone reading `git log` later should see what changed and why without opening a diff.
+
+- Subject: what changed, imperative, no ticket noise.
+- Body: the *why*, and for a bug the actual root cause — not "fixed archiving" but what Gmail was doing and why it looked like it worked.
+- Never stage `.env`, `state/`, `context/me.md`, `context/people.md`, or `voice/voice.md`; check `git status` after a broad `git add`.
+
 ## Rules
 
 - **Claude NEVER sends email.** Sending happens only via the server's Send button (a user click) or by the user in Gmail. `create_draft` and label changes are the only Gmail writes.

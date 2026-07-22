@@ -109,11 +109,20 @@ The canonical procedure lives in [`.claude/skills/inbox-sweep/SKILL.md`](.claude
 
 ---
 
-## Voice
+## Make it yours
 
-`voice/voice.md` was mined from ~25 of your own sent emails — greeting habits, sign-off, sentence length, how you phrase a nudge, how you escalate. Every draft follows it. Edit the file to steer; Claude re-reads it each sweep. It also encodes scheduling preferences (afternoons only, mornings protected).
+Three plain-markdown files decide how good the drafts are. All are read fresh on every sweep, so editing one takes effect immediately — no restart, no code.
 
-It's gitignored as personal; [`voice/voice.example.md`](voice/voice.example.md) is the committed template.
+| File | What it controls |
+|---|---|
+| `voice/voice.md` | **How you sound.** Greeting, sign-off, sentence length, how you phrase a nudge, how you escalate — plus scheduling rules (afternoons only, mornings protected). |
+| `context/me.md` | **What you'd actually say.** Who you are, what you're building, your track record, your standing positions — the substance that stops drafts being generic. |
+| `context/people.md` | **Who you're talking to.** One line per correspondent: the register you use with them and what's currently open. A reply to an investor and one to a vendor shouldn't read the same. |
+| `workflows/*.md` | **When to chase.** One file per follow-up rule, with its own trigger, silence threshold, follow-up limit and tone. Add a file, get a new workflow. |
+
+Claude can build the first three for you — *"mine my sent mail and write voice.md"*, *"build people.md from my threads"*. Each ships a committed `.example.md` template; the real files are gitignored because they're personal.
+
+Workflows are the one people tune most. `workflows/cold-outreach.md`, for instance, sets a 3-day silence threshold, caps at two nudges, insists the follow-up carry something new rather than "just bumping this", and can attach a Drive file (a pilot signup form, a deck) for the draft to offer. Change a number, change the behaviour.
 
 ---
 
