@@ -79,11 +79,19 @@ function encodeHeader(text) {
   return /[^\x20-\x7e]/.test(text) ? `=?UTF-8?B?${Buffer.from(text, 'utf8').toString('base64')}?=` : text;
 }
 
-function smtpSend({ user, pass, to, cc = [], subject, body, inReplyTo, references }) {
+// "Siddharth Jain <sid@example.com>" — without a display name recipients just
+// see the raw address, since Gmail only adds your name in its own web client.
+function formatFrom(user, name) {
+  if (!name) return user;
+  const enc = encodeHeader(name);
+  return enc === name ? `"${name.replace(/"/g, '')}" <${user}>` : `${enc} <${user}>`;
+}
+
+function smtpSend({ user, pass, fromName, to, cc = [], subject, body, inReplyTo, references }) {
   return new Promise((resolve, reject) => {
     const rcpts = [...to, ...cc];
     const msg = [
-      `From: ${user}`,
+      `From: ${formatFrom(user, fromName)}`,
       `To: ${to.join(', ')}`,
       cc.length ? `Cc: ${cc.join(', ')}` : null,
       `Subject: ${encodeHeader(subject)}`,
@@ -400,6 +408,7 @@ const server = http.createServer(async (req, res) => {
         await smtpSend({
           user: env.GMAIL_USER,
           pass,
+          fromName: env.GMAIL_FROM_NAME,
           to: card.draft.to,
           cc: card.draft.cc || [],
           subject: card.draft.subject,
