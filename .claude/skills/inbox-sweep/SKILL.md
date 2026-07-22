@@ -70,16 +70,16 @@ Three files supply everything a good draft needs. Load all three at the start of
    - Overwrite `state/sweep.json` with `{sweepId, startedAt, windowDays:7, windowFrom, threadsSeen, newCards, newslettersSkipped, dedupSkipped, threadsExcluded, cards}`. Use a fresh `sweepId` (e.g. today's date, add a suffix for a second run same day).
    - Append one line per action to `state/log.jsonl` (`{ts, actor:"claude", event, ...}`).
 
-9b. **Follow-up workflows.** Beyond the inbox, check what's gone quiet and raise follow-up cards. Search `in:sent newer_than:30d`; for each thread where **sid sent the last message** and **no reply has arrived in ≥ 3 days**, decide which workflow applies and card it (`category: "follow-up"`, `bucket: "workflow"`, and a `workflow` field naming the rule). Default **2 follow-ups** per thread, then stop and mark the card `skipped` with "no response after 2 follow-ups" — individual workflows may override that count.
+9b. **Follow-up workflows.** Beyond the inbox, check what's gone quiet and raise follow-up cards.
 
-    | Workflow | Trigger | Draft should |
-    |---|---|---|
-    | `cold_outreach` | Cold/semi-cold pitch or intro (see the outreach list in `people.md`) with no reply | Short, add one *new* piece of value or a concrete artifact — never just "bumping this". 2 max, second one closes gracefully ("I'll leave it here — happy to reconnect if it becomes relevant.") |
-    | `awaiting_reply` | He asked something of a vendor/service/company and it's gone quiet (e.g. Form 16, BPCL) | Restate the ask in one line + the concrete impact. Firm register, never rude. Escalate by adding the right people, not by sharpening tone. Up to 3. |
-    | `owed_reply` | An **inbound** thread he never answered | Don't invent a reply — resurface the card with a short draft answering the actual question, `[bracketed]` where unknown. |
-    | `unanswered_invite` | Invite/RSVP he hasn't responded to | Check the calendar; propose accept/decline. Afternoons only. |
+    **The workflows are defined in `workflows/*.md`, not here.** Read that directory each sweep and execute what it contains — the user edits those files to tune thresholds, change tone, attach Drive resources, or add entirely new workflows. `workflows/README.md` documents the frontmatter contract. Do not hardcode a remembered list of workflows; if a file is added, it takes effect.
 
-    Skip threads that don't want a reply (newsletters, receipts, no-reply senders, his own silent-mind mail). Record the follow-up number in the card's history so the count is auditable across sweeps.
+    Mechanics common to all of them:
+    - Search `in:sent newer_than:30d`. A workflow fires when **sid sent the last message** and the thread has been quiet for at least its `silence_days`.
+    - Raise a card with `category: "follow-up"`, `bucket: "workflow"`, and `workflow: <name from frontmatter>`. Record the follow-up number in history so the count survives across sweeps.
+    - At the workflow's `max_followups`, stop: mark the card `skipped` with "no response after N follow-ups". Never silently continue.
+    - **Drive is allow-listed.** You may open only the files named in a workflow's `resources`. Never search Drive or open anything else, however relevant it looks.
+    - Skip threads that don't want a reply (newsletters, receipts, no-reply senders, his own silent-mind mail), and skip a firing whose premise is already resolved (a meeting got booked, the thing arrived) — say why in the summary.
 
 10. **Learn from corrections (distillation — runs in this same daily pass).** The corrections you already collected are the highest-value signal in the system; fold them in rather than discarding them:
     - Read the recent `log.jsonl` entries for `tweak requested` (explicit instructions) and, for cards with `draft.originalBody`, diff `originalBody` → current `body` (what you wrote vs what he actually kept).

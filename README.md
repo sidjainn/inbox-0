@@ -147,11 +147,13 @@ The server recreates `state/` on startup, so a fresh clone runs with an empty in
 app/server.mjs                       zero-dep server: UI, card actions, SMTP send, IMAP archive
 app/prune.mjs                        deletes cards cleared more than 7 days ago
 app/ui/index.html                    the card feed (tabs, drafts, tweak box)
-.claude/skills/inbox-sweep/SKILL.md  the canonical sweep procedure
+.claude/skills/inbox-sweep/SKILL.md  the canonical sweep procedure + card schema
+workflows/*.md                       follow-up rules — edit these to tune or add workflows
 .claude/launch.json                  dev-server config
 state/                               ALL state — sweep.json, cards/card-NN.json, log.jsonl
 voice/voice.md                       your writing style (gitignored)
-CLAUDE.md                            project instructions for Claude
+context/me.md, context/people.md     the context engine (gitignored; .example.md templates ship)
+CLAUDE.md                            orientation + invariants; points at the skill
 ```
 
 ### Card schema
