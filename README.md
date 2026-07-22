@@ -72,6 +72,22 @@ Cards appear **newest first**, split across tabs — **To do · Sent · Archived
 - **Attachment chips** — filename + type, linking to the thread in Gmail.
 - Or steer it from chat: `card 3: shorter, mention I'm out Friday`
 
+### New email
+
+The box above the tabs goes the other way: instead of triaging what arrived, you say what you want sent.
+
+```
+ask aditya how the pharma pilot numbers are looking, need them before friday
+```
+
+Hit **compose** and you get a card like any other — summary, proposed action, draft, tweak box, Send button:
+
+- **The recipient is resolved from `context/people.md`**, so first names work. No address is ever invented: if it can't find a real one, the card says `[no recipient resolved]`, Send stays disabled, and you name the address in chat (`card 23: send it to priya@northwind.com`).
+- The draft follows `voice/voice.md` and matches the register recorded for that person.
+- Facts it can't know arrive as `[bracketed placeholders]` for you to fill.
+- Compose cards have no Gmail thread yet, so they get **Done** instead of **Archive**. Sending starts a new thread.
+- Same ~10–20 s CLI cold start as the tweak box.
+
 ---
 
 ## What a sweep actually does
@@ -153,9 +169,9 @@ The server recreates `state/` on startup, so a fresh clone runs with an empty in
 ## Files
 
 ```
-app/server.mjs                       zero-dep server: UI, card actions, SMTP send, IMAP archive
+app/server.mjs                       zero-dep server: UI, card actions, compose, SMTP send, IMAP archive
 app/prune.mjs                        deletes cards cleared more than 7 days ago
-app/ui/index.html                    the card feed (tabs, drafts, tweak box)
+app/ui/index.html                    the card feed (tabs, drafts, tweak box, new-email box)
 .claude/skills/inbox-sweep/SKILL.md  the canonical sweep procedure + card schema
 workflows/*.md                       follow-up rules — edit these to tune or add workflows
 .claude/launch.json                  dev-server config
@@ -171,9 +187,9 @@ CLAUDE.md                            orientation + invariants; points at the ski
 {
   "id": 12,
   "threadId": "…",
-  "kind": "single | bulk",
+  "kind": "single | bulk | compose",   // compose = written from the new-email box; threadId is null
   "status": "pending | sent | done | skipped | archived",
-  "category": "meeting | task | decision | follow-up | fyi | waiting | personal",
+  "category": "meeting | task | decision | follow-up | fyi | waiting | personal | compose",
   "from": "Name <email>", "subject": "…", "date": "ISO",
   "summary":  "what it's about",
   "proposal": "the proposed next action",

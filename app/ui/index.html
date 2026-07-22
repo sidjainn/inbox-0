@@ -83,6 +83,18 @@
     color:var(--warn);background:var(--warn-soft);padding:9px 13px;margin-top:18px;border-radius:7px}
   .smtp-note.ok{border-color:transparent;color:var(--ok);background:var(--ok-soft)}
 
+  /* ---------- compose ---------- */
+  #compose{display:flex;gap:8px;margin:18px 0 4px}
+  #compose input{
+    flex:1;font-family:var(--mono);font-size:12.5px;color:var(--ink);background:var(--card);
+    border:1px solid var(--line);border-radius:8px;padding:11px 13px;box-shadow:var(--shadow-1);
+    transition:border-color .18s, box-shadow .18s}
+  #compose input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  #compose input::placeholder{color:var(--ink-faint)}
+  #compose button{white-space:nowrap}
+  #compose.busy input,#compose.busy button{opacity:.5;pointer-events:none}
+  #compose-err{font-family:var(--mono);font-size:11px;color:var(--accent);min-height:14px}
+
   /* ---------- tabs ---------- */
   #tabs{position:sticky;top:0;z-index:20;display:flex;gap:4px;flex-wrap:wrap;
     background:color-mix(in srgb, var(--paper) 88%, transparent);
@@ -232,6 +244,13 @@
   <div class="smtp-note" id="smtp-note" hidden></div>
 </header>
 
+<div id="compose">
+  <input type="text" id="compose-input"
+    placeholder='new email — "ask aditya for the pilot numbers by friday"'>
+  <button id="compose-btn">compose</button>
+</div>
+<div id="compose-err"></div>
+
 <nav id="tabs"></nav>
 
 <main id="main"></main>
@@ -299,11 +318,13 @@ function cardHtml(c, smtpReady) {
   const stamp = c.status !== 'pending'
     ? `<div class="stamp ${c.status}">${STAMPS[c.status] || c.status}</div>` : '';
 
+  const isCompose = c.kind === 'compose';
+
   let draft = '';
   if (c.draft) {
     draft = `
       <div class="draft">
-        <div class="label">draft reply</div>
+        <div class="label">${isCompose ? 'draft email' : 'draft reply'}</div>
         <div class="meta">to: ${esc(c.draft.to.join(', '))}${c.draft.cc?.length ? ` &nbsp;cc: ${esc(c.draft.cc.join(', '))}` : ''} &nbsp;·&nbsp; ${esc(c.draft.subject)}</div>
         <div class="body" contenteditable="${c.status === 'pending'}" data-card="${c.id}">${esc(c.draft.body)}</div>
         ${c.status === 'pending' ? `
@@ -334,10 +355,15 @@ function cardHtml(c, smtpReady) {
   if (c.status === 'pending') {
     const btns = [];
     if (c.draft) {
-      btns.push(`<button class="primary" data-act="send" data-card="${c.id}" ${smtpReady ? '' : 'disabled title="fill .env to enable Send"'}>send reply</button>`);
+      const noTo = !c.draft.to?.length;
+      const off = !smtpReady ? 'disabled title="fill .env to enable Send"'
+        : noTo ? 'disabled title="no recipient resolved — name them or give an address in chat"' : '';
+      btns.push(`<button class="primary" data-act="send" data-card="${c.id}" ${off}>${isCompose ? 'send email' : 'send reply'}</button>`);
     }
     if (c.kind === 'bulk') {
       btns.push(`<button data-act="archive" data-card="${c.id}">archive all ${c.threads.length}</button>`);
+    } else if (isCompose) {
+      btns.push(`<button data-act="done" data-card="${c.id}">done</button>`); // nothing to archive — no thread yet
     } else {
       btns.push(`<button data-act="archive" data-card="${c.id}">archive</button>`);
       btns.push(`<button data-act="done" data-card="${c.id}">done</button>`);
@@ -441,7 +467,32 @@ async function tweak(id) {
   poll(true); // force repaint — the tweak input still holds focus, which blocks a normal poll
 }
 
+async function compose() {
+  const row = $('#compose');
+  const input = $('#compose-input');
+  const btn = $('#compose-btn');
+  const err = $('#compose-err');
+  const instruction = input.value.trim();
+  if (!instruction) return;
+  row.classList.add('busy');
+  btn.textContent = 'composing…';
+  err.textContent = '';
+  const r = await fetch('/api/compose', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ instruction }),
+  }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  row.classList.remove('busy');
+  btn.textContent = 'compose';
+  if (!r || !r.ok) { err.textContent = '✕ ' + (out.error || 'compose failed'); return; }
+  input.value = '';
+  activeTab = 'todo'; // the new card lands in To do
+  poll(true);
+  // the card is prepended by date (now), so it renders at the top
+}
+
 document.addEventListener('click', (e) => {
+  if (e.target.closest('#compose-btn')) return compose();
   const tab = e.target.closest('button[data-tab]');
   if (tab) { activeTab = tab.dataset.tab; if (lastState) render(lastState); return; }
   const btn = e.target.closest('button[data-act]');
@@ -452,6 +503,7 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches('[data-tweak-input]')) tweak(e.target.dataset.tweakInput);
+  if (e.key === 'Enter' && e.target.id === 'compose-input') compose();
 });
 
 // `toggle` doesn't bubble — capture it so open accordions survive the next repaint

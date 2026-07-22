@@ -38,7 +38,7 @@ Three files supply everything a good draft needs. Load all three at the start of
 
 4. **Dedup.** Skip any thread already covered by an existing card **unless a new message arrived since** (compare newest message id). If a new message arrived, reopen that card: set `status: "pending"`, refresh `summary`/`draft`, append a history entry. Otherwise leave the existing card untouched.
 
-4b. **Reconcile / sync-out** — for every existing card still in `pending` (and `archive_queued`), check the thread's *current* Gmail state and clear cards the user already handled outside the app. This is what keeps the app honest; run it every sweep.
+4b. **Reconcile / sync-out** — for every existing card still in `pending` (and `archive_queued`), check the thread's *current* Gmail state and clear cards the user already handled outside the app. This is what keeps the app honest; run it every sweep. **Skip `kind: "compose"` cards** — they have no `threadId` and nothing to reconcile against; only the user clears them.
     - Determine current state per thread. Cheapest: a thread present in the step-2 `in:inbox newer_than:7d` result is still in the inbox. For a **pending** card whose thread is **absent** from that result, confirm with `get_thread` / `search_threads in:anywhere` and read `labelIds`:
       - `INBOX` present, and the **newest message is from the user** (sidjainn@gmail.com / `SENT`) and newer than the card → **you replied in Gmail** → set card `status: "sent"`, note it.
       - No `INBOX` label, not in trash → **archived in Gmail** → set `status: "archived"`, note it.
@@ -94,7 +94,7 @@ Three files supply everything a good draft needs. Load all three at the start of
 
 ```json
 {
-  "id": 12, "threadId": "…", "kind": "single|bulk", "bucket": null,
+  "id": 12, "threadId": "…", "kind": "single|bulk|compose", "bucket": null,
   "status": "pending", "category": "meeting|task|decision|follow-up|fyi|waiting|personal|bulk · …",
   "from": "Name <email>", "subject": "…", "date": "ISO",
   "summary": "what it's about (2-3 sentences)",
@@ -107,6 +107,8 @@ Three files supply everything a good draft needs. Load all three at the start of
 ```
 
 `status`: `pending → sent | done | skipped | archived` (or `archive_queued` when the app has no IMAP creds).
+
+`kind: "compose"` cards come from the app's **new email** box, not from a sweep: an outbound email the user asked for in one line. They have `threadId: null` and no thread to check, so leave them alone (see step 4b). `draft.to` is empty when no address could be resolved.
 
 ## Rules
 - Never send email. Only `create_draft` (for the chat "approve card N" flow) and, if asked, Gmail label changes. The app's Send button (SMTP) and Archive (IMAP) are the only send/label paths, driven by the user.

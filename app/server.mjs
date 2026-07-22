@@ -325,9 +325,7 @@ function rewritePrompt(card, instruction) {
   ].join('\n');
 }
 
-function aiRewrite(card, instruction) {
-  const prompt = REWRITE_SYSTEM + '\n\n' + rewritePrompt(card, instruction);
-
+function claudeCLI(prompt) {
   return new Promise((resolve, reject) => {
     const child = spawn(CLAUDE_BIN, ['-p', '--model', 'haiku'], {
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -341,12 +339,84 @@ function aiRewrite(card, instruction) {
     child.on('close', (code) => {
       if (code !== 0) return reject(new Error(`claude CLI exited ${code}: ${err.slice(0, 200)}`));
       const body = out.trim();
-      if (!body) return reject(new Error('claude CLI returned empty draft'));
+      if (!body) return reject(new Error('claude CLI returned nothing'));
       resolve(body);
     });
     child.stdin.write(prompt);
     child.stdin.end();
   });
+}
+
+function aiRewrite(card, instruction) {
+  return claudeCLI(REWRITE_SYSTEM + '\n\n' + rewritePrompt(card, instruction));
+}
+
+// ---------- New email: a card composed from a natural-language instruction ----------
+// Same headless CLI, but there is no thread to reply to. The recipient is
+// resolved out of context/people.md, so "ask aditya for the pilot numbers"
+// works without typing an address. Never invents one.
+
+const COMPOSE_SYSTEM =
+  'You compose one new outbound email from an instruction. Follow the style rules exactly. ' +
+  'Resolve the recipient from the people file. Never invent an address — if no real one is available, return an empty "to". ' +
+  'Facts you cannot know go in [square brackets] for the user to fill. ' +
+  'Output ONLY a JSON object — no prose, no code fences — with keys: ' +
+  'to (array of addresses), cc (array), subject (string), body (string, greeting through sign-off), ' +
+  'summary (a sentence or two on what this email is and why it is going out), proposal (the next action, one line).';
+
+function composePrompt(instruction) {
+  const read = (...p) => {
+    const f = path.join(ROOT, ...p);
+    return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+  };
+  return [
+    '--- STYLE RULES ---',
+    read('voice', 'voice.md'),
+    '--- ABOUT THE SENDER ---',
+    read('context', 'me.md'),
+    '--- PEOPLE (resolve the recipient from here) ---',
+    read('context', 'people.md'),
+    `--- TODAY --- ${new Date().toISOString().slice(0, 10)}`,
+    '--- INSTRUCTION ---',
+    instruction,
+  ].join('\n');
+}
+
+// haiku sometimes wraps the object in a fence or a sentence — take the outermost braces
+function extractJson(text) {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+  const raw = fenced ? fenced[1] : text;
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start < 0 || end < start) throw new Error('claude CLI returned no JSON');
+  return JSON.parse(raw.slice(start, end + 1));
+}
+
+async function composeCard(instruction) {
+  const d = extractJson(await claudeCLI(COMPOSE_SYSTEM + '\n\n' + composePrompt(instruction)));
+  if (!d.subject || !d.body) throw new Error('compose returned no subject/body');
+  const to = (Array.isArray(d.to) ? d.to : []).filter(Boolean);
+  const now = new Date().toISOString();
+  // re-read on write: a sweep may have added cards while the CLI was running
+  const id = Math.max(0, ...readCards().map((c) => c.id)) + 1;
+  const card = {
+    id,
+    threadId: null,
+    kind: 'compose',
+    bucket: null,
+    status: 'pending',
+    category: 'compose',
+    from: to.length ? `you → ${to.join(', ')}` : 'you → [no recipient resolved]',
+    subject: d.subject,
+    date: now,
+    summary: d.summary || instruction,
+    proposal: d.proposal || 'review and send',
+    draft: { to, cc: Array.isArray(d.cc) ? d.cc : [], subject: d.subject, body: d.body },
+    history: [{ ts: now, actor: 'claude:cli', event: 'card created', detail: `new email: ${instruction}` }],
+  };
+  saveCard(card);
+  appendLog({ actor: 'claude:cli', event: 'card created', cardId: id, subject: card.subject, detail: `new email: ${instruction}` });
+  return card;
 }
 
 // ---------- HTTP ----------
@@ -399,6 +469,9 @@ const server = http.createServer(async (req, res) => {
     try {
       if (action === 'send') {
         if (!card.draft) return json(res, 400, { error: 'card has no draft' });
+        if (!card.draft.to?.length) {
+          return json(res, 400, { error: 'no recipient — say "card N: send it to <address>" in chat' });
+        }
         const env = loadEnv();
         if (!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD) {
           return json(res, 400, { error: 'SMTP not configured — fill .env (see .env.example)' });
@@ -465,6 +538,20 @@ const server = http.createServer(async (req, res) => {
       json(res, 200, { ok: true, card });
     } catch (e) {
       appendLog({ actor: 'server', event: 'action failed', cardId: card.id, detail: String(e.message || e) });
+      json(res, 500, { error: String(e.message || e) });
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/compose') {
+    const { instruction } = await readBody(req).catch(() => ({}));
+    if (!instruction || !instruction.trim()) return json(res, 400, { error: 'empty instruction' });
+    try {
+      appendLog({ actor: 'user:ui', event: 'compose requested', detail: instruction.trim() });
+      const card = await composeCard(instruction.trim());
+      json(res, 200, { ok: true, card });
+    } catch (e) {
+      appendLog({ actor: 'server', event: 'compose failed', detail: String(e.message || e) });
       json(res, 500, { error: String(e.message || e) });
     }
     return;
