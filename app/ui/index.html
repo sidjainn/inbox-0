@@ -10,6 +10,7 @@
 <style>
   /* ---------- tokens ---------- */
   :root {
+    color-scheme: light;
     --paper:#f6f2e9; --paper-2:#efe9db; --card:#fdfbf6; --card-2:#f7f2e7;
     --ink:#191c22; --ink-soft:#5f6673; --ink-faint:#8d919b;
     --line:#e0d8c6; --hair:rgba(25,28,34,.07);
@@ -22,6 +23,7 @@
     --mono:"Spline Sans Mono",ui-monospace,monospace;
   }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --paper:#131419; --paper-2:#181A20; --card:#1c1e25; --card-2:#22242c;
     --ink:#ece7db; --ink-soft:#a2a7b2; --ink-faint:#71767f;
     --line:#2e313a; --hair:rgba(255,255,255,.07);
@@ -32,6 +34,7 @@
     --glow:rgba(232,115,90,.14);
   }}
   :root[data-theme="dark"] {
+    color-scheme: dark;
     --paper:#131419; --paper-2:#181A20; --card:#1c1e25; --card-2:#22242c;
     --ink:#ece7db; --ink-soft:#a2a7b2; --ink-faint:#71767f;
     --line:#2e313a; --hair:rgba(255,255,255,.07);
@@ -43,7 +46,7 @@
   }
 
   *{box-sizing:border-box;margin:0}
-  html{background:var(--paper);color-scheme:light dark}
+  html{background:var(--paper)}
   body{
     font-family:var(--text); font-size:16px; line-height:1.6; color:var(--ink);
     max-width:840px; margin:0 auto; padding:44px 22px 140px;
@@ -70,14 +73,21 @@
   .tally{font-family:var(--mono);font-size:11.5px;letter-spacing:.06em;color:var(--ink-soft)}
   .tally b{color:var(--accent)}
 
-  /* theme switch */
-  .theme{position:absolute;top:44px;right:22px;display:flex;gap:2px;padding:3px;
-    border:1px solid var(--line);border-radius:999px;background:var(--card);box-shadow:var(--shadow-1)}
+  /* Theme switch. Fixed, not absolute: as a body child it used to scroll off
+     with the masthead, so the control vanished as soon as you reached the cards.
+     Sits above the sticky tab bar (z-index 20), and the right offset keeps it
+     tucked against the content column instead of the far window edge. */
+  .theme{position:fixed;top:16px;right:max(16px, calc(50vw - 420px + 16px));z-index:30;
+    display:flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:999px;
+    background:color-mix(in srgb, var(--card) 90%, transparent);
+    backdrop-filter:blur(10px) saturate(1.1);box-shadow:var(--shadow-1)}
   .theme button{
     all:unset;cursor:pointer;width:26px;height:22px;border-radius:999px;display:grid;place-items:center;
     font-size:11px;color:var(--ink-faint);transition:background .18s,color .18s}
   .theme button:hover{color:var(--ink)}
   .theme button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+  /* narrow screens: the tab bar fills that top-right corner, so move out of its way */
+  @media (max-width:640px){ .theme{top:auto;bottom:16px;right:16px} }
 
   .smtp-note{font-family:var(--mono);font-size:11px;line-height:1.65;border:1px solid var(--warn);
     color:var(--warn);background:var(--warn-soft);padding:9px 13px;margin-top:18px;border-radius:7px}
