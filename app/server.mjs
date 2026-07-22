@@ -249,13 +249,23 @@ function imapSession({ user, pass }, job) {
 
 function imapLabelThreads({ user, pass, threadIds, unarchive = false }) {
   return imapSession({ user, pass }, async (send) => {
-    await send(`SELECT ${unarchive ? '"[Gmail]/All Mail"' : 'INBOX'}`);
+    // Always operate from All Mail. Gmail silently ignores an attempt to strip
+    // \Inbox while INBOX is the *selected* mailbox: it answers OK and changes
+    // nothing, which is how archives appeared to succeed while doing nothing.
+    await send('SELECT "[Gmail]/All Mail"');
+    const op = unarchive ? '+' : '-';
     let touched = 0;
     for (const tid of threadIds) {
       const r = await send(`UID SEARCH X-GM-THRID ${gmailIdDecimal(tid)}`);
       const uids = parseSearch(r.lines);
       if (!uids.length) continue;
-      await send(`UID STORE ${uids.join(',')} ${unarchive ? '+' : '-'}X-GM-LABELS (\\Inbox)`);
+      await send(`UID STORE ${uids.join(',')} ${op}X-GM-LABELS ("\\\\Inbox")`);
+      // Never trust the OK — re-read the label and confirm it actually moved.
+      const after = await send(`UID FETCH ${uids[0]} (X-GM-LABELS)`);
+      const stillInInbox = /\\\\Inbox/.test(after.lines.find((l) => l.includes('X-GM-LABELS')) || '');
+      if (stillInInbox !== Boolean(unarchive)) {
+        throw new Error(`Gmail did not ${unarchive ? 'restore' : 'remove'} \\Inbox on thread ${tid}`);
+      }
       touched += 1;
     }
     return { touched };
