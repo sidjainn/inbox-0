@@ -7,8 +7,12 @@
 voice/voice.md
 !voice/voice.example.md
 
-# Personal context engine — who you are, who you talk to. Keep local.
-context/
+# Personal context engine — who you are, who you talk to. Keep local;
+# commit only the templates. (context/* not context/ — git can't re-include
+# a file whose parent directory is excluded.)
+context/*
+!context/me.example.md
+!context/people.example.md
 
 
 # Personal email data written by the app (cards, sweep state, audit log,

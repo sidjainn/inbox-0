@@ -48,9 +48,12 @@ Three files supply everything a good draft needs. Load all three at the start of
     - Always append a history entry + a `log.jsonl` line (`event: "synced out"`) for anything you change, with the reason. Never resurrect a card the user cleared.
 
 5. **Triage the rest.** New card `id`s continue from the highest existing id.
+   - **Two sweeps can run on the same day** (the 9am scheduled task plus a manual "sweep again"), so never trust a remembered view of state. Immediately before writing, re-read `state/cards/` and allocate ids from the *current* highest — otherwise you will silently overwrite a card the other run just created.
+   - **Dedup by `threadId`, not by memory** — both for cards and for bulk buckets: before appending a thread to a bucket, skip any `threadId` already in that `threads[]` array.
    - **Exclude newsletters/promos entirely — do NOT card them.** Newsletters, marketing, course promos, product digests, "Promotions"/"Updates"-category bulk mail (substack, LinkedIn newsletters, Product Hunt/Groww/alphasignal digests, Maven/Scaler promos, vendor marketing, etc.) are skipped. Don't create individual or bulk cards for them. Just tally the count in `sweep.json` as `newslettersSkipped`.
    - **Individual card** for anything needing a decision, reply, RSVP, or task.
    - **Bulk buckets** for the remaining low-touch-but-relevant mail — group by `bucket`: `events_past`, `briefs_self`, `finance_notices`, etc. One card per bucket, threads listed under `threads[]`. (No `newsletters` bucket — those are excluded above.)
+   - Give every bulk thread a **`snippet`** (one or two lines from the search result) so the UI can render it as an expandable accordion instead of a bare subject line. For `briefs_self` — the morning briefs he actually wants to read in place — also store an **`excerpt`**: the first ~800 characters of the plaintext body, whitespace-collapsed, HTML stripped. `excerpt` wins over `snippet` in the UI.
 
 6. **Draft replies** (only where a reply is actually warranted) follow `voice/voice.md` exactly. Put facts you cannot know in `[brackets]` for the user — never invent specifics.
 

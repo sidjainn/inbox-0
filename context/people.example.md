@@ -1,0 +1,34 @@
+# people.md — who you talk to, and the register you use (TEMPLATE)
+
+Copy this to `context/people.md` and fill it in — or let Claude build it for you from your
+mail history ("build people.md from my threads"). The real file is gitignored.
+
+Before drafting a reply, Claude finds the correspondent below, matches the **register**, and
+respects **open threads**. Anyone not listed gets inferred from the thread and appended after
+the sweep. Credentials, account numbers and tokens are never recorded here.
+
+Suggested register scale — adapt to how you actually write:
+**warm** (first name, lowercase greeting, emoji ok) · **plain** (Hi <Name>, straightforward) ·
+**firm** (short, states impact, names people) · **formal** (Dear <Name>, full sentences).
+
+---
+
+## <Group — e.g. team & collaborators>
+- **<Name>** `<email>` — <who they are, how you know them>. **Register: <warm/plain/…>.**
+  <How they write, how you write back, anything currently open between you.>
+
+## <Group — e.g. investors / customers>
+- **<Name>** `<email>` — <role, company, why they matter>. **Register: <…>.**
+  <Open thread or next step.>
+
+## <Group — e.g. outreach & network>
+- **<Name>** `<email>` — <the context of the first contact>. **Register: <…>.**
+  <Note the pattern you use with people like this — it's what follow-up drafts imitate.>
+
+## <Group — e.g. vendors, services, admin>
+- **<Name / desk>** `<email>` — <what they handle>. **Register: <…>.**
+  <How you escalate when they go quiet.>
+
+## Not people
+`<addresses that are your own systems, newsletters, or no-reply senders>` — never treat these
+as correspondents needing a considered reply.

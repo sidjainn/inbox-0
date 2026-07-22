@@ -122,6 +122,30 @@
   .thread-row .d { flex: 0 0 46px; }
   .thread-row .s { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+  /* expandable thread (accordion) */
+  details.thr { border-bottom: 1px solid var(--line); }
+  details.thr > summary {
+    display: flex; gap: 10px; padding: 7px 0; align-items: baseline; cursor: pointer;
+    font-family: var(--mono); font-size: 11.5px; color: var(--ink-soft); list-style: none;
+  }
+  details.thr > summary::-webkit-details-marker { display: none; }
+  details.thr > summary::before {
+    content: "▸"; flex: 0 0 10px; color: var(--seal); transition: transform .12s;
+  }
+  details.thr[open] > summary::before { transform: rotate(90deg); }
+  details.thr > summary:hover { color: var(--ink); }
+  details.thr > summary .d { flex: 0 0 46px; }
+  details.thr > summary .s { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  details.thr[open] > summary .s { white-space: normal; }
+  .thr-body {
+    padding: 2px 0 12px 20px; font-size: 14px; line-height: 1.55; color: var(--ink);
+    white-space: pre-wrap;
+  }
+  .thr-body .more {
+    display: inline-block; margin-top: 8px; font-family: var(--mono); font-size: 11px;
+    color: var(--seal); text-decoration: none; border-bottom: 1px solid var(--seal);
+  }
+
   .actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
   button {
     font-family: var(--mono); font-size: 12px; letter-spacing: .12em; text-transform: uppercase;
@@ -200,6 +224,7 @@ const $ = (s, el) => (el || document).querySelector(s);
 let lastPayload = '';
 let lastState = null;
 let activeTab = 'todo';
+const openThreads = new Set(); // expanded accordions, preserved across re-renders
 
 const TABS = [
   { key: 'todo',     label: 'To do',    match: c => c.status === 'pending' },
@@ -268,9 +293,17 @@ function cardHtml(c, smtpReady) {
 
   let threads = '';
   if (c.kind === 'bulk') {
-    threads = `<div class="threads">${c.threads.map(t => `
-      <div class="thread-row"><span class="d">${fmtDate(t.date)}</span><span class="s">${esc(t.from)} — ${esc(t.subject)}</span></div>`).join('')}
-    </div>`;
+    threads = `<div class="threads">${c.threads.map(t => {
+      const head = `<span class="d">${fmtDate(t.date)}</span><span class="s">${esc(t.from)} — ${esc(t.subject)}</span>`;
+      const text = t.excerpt || t.snippet;
+      if (!text) return `<div class="thread-row"><span class="d">${fmtDate(t.date)}</span><span class="s">${esc(t.from)} — ${esc(t.subject)}</span></div>`;
+      return `<details class="thr" data-thr="${t.threadId}"${openThreads.has(t.threadId) ? ' open' : ''}>
+        <summary>${head}</summary>
+        <div class="thr-body">${esc(text)}
+          <a class="more" href="https://mail.google.com/mail/u/0/#inbox/${t.threadId}" target="_blank" rel="noopener">read the full thing in gmail ↗</a>
+        </div>
+      </details>`;
+    }).join('')}</div>`;
   }
 
   let actions = '';
@@ -394,6 +427,13 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches('[data-tweak-input]')) tweak(e.target.dataset.tweakInput);
 });
+
+// `toggle` doesn't bubble — capture it so open accordions survive the next repaint
+document.addEventListener('toggle', (e) => {
+  const d = e.target.closest?.('details.thr');
+  if (!d) return;
+  if (d.open) openThreads.add(d.dataset.thr); else openThreads.delete(d.dataset.thr);
+}, true);
 
 document.addEventListener('focusout', async (e) => {
   const el = e.target.closest('.draft .body[contenteditable="true"]');
