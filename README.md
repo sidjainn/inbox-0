@@ -1,60 +1,178 @@
 # Inbox Sweep
 
-Claude-native email triage. Claude reads your Gmail inbox (last 7 days), writes one card per thing-that-needs-you into `state/`, and a tiny local server renders them at **http://localhost:4177**. You clear cards with buttons and by talking to Claude. Everything is logged to `state/log.jsonl`.
+A Claude-native inbox triage app. Claude reads your Gmail, decides what actually needs you, and writes a **card** for each one — with a summary, a proposed next action, and (where a reply is warranted) a draft written in your voice. A tiny local server renders those cards at **http://localhost:4177**, and you clear them with buttons or by talking to Claude.
 
-## Runs automatically at 9am
+Every card, every click, and every draft revision lands on your filesystem. Nothing is hidden in a database.
 
-A scheduled task (`inbox-sweep-daily`) runs the sweep every morning at 9:00, so cards are waiting when you open the page — no chat needed. It runs while this app is open; if the app was closed at 9am, it runs on next launch. Manage it in the **Scheduled** section of the sidebar. First time, click **Run now** once so it pre-approves the Gmail + Calendar connectors (otherwise the first scheduled run pauses on permission prompts). You can still sweep manually any time (below).
+---
 
-## Daily use (manual, ~2 min)
+## The idea
 
-1. Open this folder in Claude Code, say **"run a sweep"**.
-2. Cards appear in the Browser pane, **newest first**, split across tabs — **To do · Sent · Archived · Done · Skipped** (each with a live count). "To do" is your working set; cleared cards move to their tab so the list never piles up. The four card buttons:
-   - **Send Reply** — sends the draft over Gmail SMTP, right from the card (needs the app password; see below). Card stamps *sent*.
-   - **Archive** — with the app password set, archives the thread in **real Gmail immediately** over IMAP (removes the INBOX label; thread stays in All Mail, nothing deleted). The card then shows **Undo Archive**, which re-adds the label. Without the password, Archive falls back to queuing — say **"apply archives"** in chat and Claude archives via the connector.
-   - **Done** — marks the card handled; no Gmail action (e.g. after you read an attachment in Gmail yourself).
-   - **Skip** — dismisses the card; no Gmail action, no follow-up expected.
+Most "AI email" tools try to be the whole product: their model, their backend, their UI. This one splits the job along the line of what each side is actually good at.
 
-   Also on each draft card:
-   - **ai tweak box** (under the draft): type an instruction — "shorter", "firmer", "mention I'm out Friday" — hit **rewrite**. The server runs `claude -p` headless (your login, no per-token billing) with your voice.md + card context; the draft updates in place. Iterate freely; every instruction is logged. Expect ~7 s per rewrite — that's the CLI cold-start floor, not the model.
-   - **attachment chips** — if the email has attachments, a chip shows the filename; click it to open the thread in Gmail (the connector can't fetch attachment content, so viewing/downloading happens in Gmail).
-   - or edit the draft inline, or tell Claude in chat: `card 3: shorter, mention I'm out Friday`
-3. Header shows `N / M cleared`. Done when it stamps *inbox swept*.
+| | Owns |
+|---|---|
+| **Claude** | Reading the inbox, triage, summaries, proposed actions, drafting in your voice, mutating state files |
+| **The app** | Rendering cards, the Send button, real Gmail archive, the audit log |
+| **You** | Every irreversible action — sending, archiving, deciding |
 
-## One-time: the app password (Send + Archive)
+Claude never sends email. The app never decides what matters. State is plain JSON on disk, so both sides — and you — can read and edit it.
 
-One Gmail app password powers **both** Send (SMTP) and Archive (IMAP). The Claude connector has no send tool and the app can't call the connector, so both are done by **you**, via this app:
+```
+Gmail ──> Claude (sweep: triage + draft) ──> state/cards/*.json ──> local server ──> browser
+                                                    ^                     |
+                                                    └── your clicks ──────┘
+```
+
+---
+
+## Quick start
+
+```bash
+# 1. clone, then open the folder in Claude Code
+# 2. start the server (or let Claude do it)
+node app/server.mjs        # http://localhost:4177
+
+# 3. in Claude Code, say:
+"run a sweep"
+```
+
+Requires Node 18+ and the Gmail + Google Calendar connectors enabled in Claude. No npm install — the server has **zero dependencies** (`node:http`, `node:tls`, `node:child_process`).
+
+### One-time: the app password (enables Send + Archive)
+
+One Gmail app password powers **both** Send (SMTP) and Archive (IMAP). Claude's Gmail connector has no send tool, and the local server can't call the connector — so both are done by the app on your click:
 
 1. Google Account → Security → 2-Step Verification → **App passwords** → create one named `inbox-sweep`
-2. Gmail → Settings → Forwarding and POP/IMAP → **Enable IMAP** (needed for real Archive; Send works without it)
-3. `cp .env.example .env`, paste the password in — **you** do this, Claude never touches it
+2. Gmail → Settings → Forwarding and POP/IMAP → **Enable IMAP** (needed for Archive; Send works without it)
+3. `cp .env.example .env` and paste the password in — **you** do this; Claude never reads it
 4. Restart the server
 
-No `.env` → Send is disabled (`approve card N` → Gmail draft) and Archive queues (`apply archives` → Claude archives via connector).
+Without `.env` nothing breaks, it just degrades gracefully: Send is disabled (say `approve card N` → Claude makes a Gmail draft you send), and Archive queues locally (say `apply archives` → Claude archives via the connector).
 
-> Note: Send (SMTP) and Archive (IMAP) are exercised live only once your password is set — until then they're built but unverified against your account, same as any first real send.
+---
 
-## How drafting matches your voice
+## Daily use
 
-`voice/voice.md` was mined from ~25 of your sent emails (greeting habits, sign-off "Regards, sid", length, follow-up phrasing). Every draft follows it. Edit the file to steer; Claude re-reads it each sweep. Facts Claude can't know arrive as `[bracketed placeholders]` — tweak before sending.
+Cards appear **newest first**, split across tabs — **To do · Sent · Archived · Done · Skipped** — each with a live count. "To do" is your working set; cleared cards move to their own tab so the list never piles up.
 
-## Design decisions & edge cases
+**The four buttons on every card:**
 
-- **7-day window.** Sweeps dedup by `threadId`, so overlapping windows don't duplicate cards; a thread with a new message gets its card reopened.
-- **Newsletters/promos are excluded** — they never become cards (the sweep tallies them as `newslettersSkipped` and moves on). Transactional/finance, event, brief, and personal mail still get cards.
-- **Sync-out.** Every sweep re-checks pending cards against live Gmail: replied → Sent, archived → Archived, deleted → Skipped, so the app tracks what you do in Gmail directly.
-- **Pruning keeps it fast.** Cleared cards (Sent/Archived/Done/Skipped) are hard-deleted 7 days after they clear (`app/prune.mjs`, run by the daily sweep). To do never prunes — open loops stay until handled. History lives on in `state/log.jsonl`.
-- **SMTP replies thread by subject** (`Re: …`). Gmail groups them fine; the connector doesn't expose RFC-822 Message-IDs, so `In-Reply-To` can't be set. If a recipient's client splits the thread, use `approve card N` (real Gmail draft, perfectly threaded) instead.
-- **Sent replies land in your Gmail Sent folder** (Gmail does this for SMTP app-password sends automatically).
-- **Nothing is deleted, ever.** "Archive" only removes the INBOX label; threads stay searchable.
-- **Payments/renewals** (e.g. Google One) become decision cards — the app never touches money.
-- **Attachments** aren't fetched; cards link you to Gmail for those.
-- **Your own automation mail** (silent-mind briefs) gets bucketed for bulk archive; ask Claude for a Gmail filter if you want them to skip the inbox entirely.
+| Button | What it does |
+|---|---|
+| **Send Reply** | Sends the draft over Gmail SMTP straight from the card. Lands in your Gmail Sent folder. |
+| **Archive** | Archives the thread in **real Gmail** immediately over IMAP (removes the `\Inbox` label). Becomes **Undo Archive**, which puts it back. |
+| **Done** | Marks the card handled. No Gmail action. |
+| **Skip** | Dismisses the card. No Gmail action. |
+
+**Also on each draft card:**
+
+- **AI tweak box** — type an instruction ("shorter", "firmer", "mention I'm out Friday") and hit **rewrite**. The server shells out to `claude -p` headless using your existing login (no per-token billing) with your `voice.md` + the card's context. Expect ~7–15 s; that's the CLI cold-start floor, not the model.
+- **Inline editing** — click into the draft and type; saves on click-away.
+- **Attachment chips** — filename + type, linking to the thread in Gmail.
+- Or steer it from chat: `card 3: shorter, mention I'm out Friday`
+
+---
+
+## What a sweep actually does
+
+1. **Fetch** — `in:inbox newer_than:7d` from the Gmail connector.
+2. **Drop stale** — Gmail returns a whole thread if *any* message matches, so threads whose newest message is older than 7 days get filtered out.
+3. **Dedup** — threads already carded are skipped, unless a new message arrived (then the card reopens with a refreshed summary).
+4. **Sync-out** — every still-pending card is re-checked against live Gmail, so anything you handled *directly in Gmail* clears itself:
+   - replied there → **Sent**
+   - archived there → **Archived**
+   - deleted/trashed → **Skipped**
+5. **Triage** — newsletters, promos, marketing and digests are **excluded entirely** (never carded, just counted). Everything else becomes either an individual card (needs a decision, reply, RSVP, or task) or a bulk bucket card (`events_past`, `briefs_self`, `finance_notices`).
+6. **Draft** — replies follow `voice/voice.md`. Anything Claude can't know is left as a `[bracketed placeholder]` — it never invents specifics.
+7. **Meeting-aware drafting** — if an email asks for a time, Claude checks your calendar and offers 2–3 genuinely free **afternoon** slots (14:00–18:00 IST). Mornings are protected focus time and are never offered.
+8. **Write state** — card files, `sweep.json`, and one append-only line per mutation in `log.jsonl`.
+9. **Prune** — `app/prune.mjs` hard-deletes cards that have been *cleared* for more than 7 days. Pending cards are never pruned; open loops stay until handled.
+
+### Runs automatically at 9am
+
+A scheduled task (`inbox-sweep-daily`) runs the whole thing every morning, so cards are waiting before you open the page. It runs while the Claude app is open; if it was closed at 9am, it runs on next launch. Click **Run now** once so it pre-approves the Gmail + Calendar connectors, otherwise the first scheduled run pauses on permission prompts.
+
+The canonical procedure lives in [`.claude/skills/inbox-sweep/SKILL.md`](.claude/skills/inbox-sweep/SKILL.md) — the scheduled task and manual sweeps both run it.
+
+---
+
+## Chat commands
+
+| Say this | What happens |
+|---|---|
+| `run a sweep` / `sweep again` | Full sweep: fetch, sync-out, triage, draft, prune |
+| `card 3: <instruction>` | Rewrites that card's draft (keeps your voice), logs it |
+| `approve card N` | Send-button fallback — creates a real Gmail draft you send yourself |
+| `apply archives` | Archives every queued thread via the connector (when there's no app password) |
+| `accept/decline invite (card N)` | RSVPs on your calendar and updates the card |
+
+---
+
+## Voice
+
+`voice/voice.md` was mined from ~25 of your own sent emails — greeting habits, sign-off, sentence length, how you phrase a nudge, how you escalate. Every draft follows it. Edit the file to steer; Claude re-reads it each sweep. It also encodes scheduling preferences (afternoons only, mornings protected).
+
+It's gitignored as personal; [`voice/voice.example.md`](voice/voice.example.md) is the committed template.
+
+---
+
+## Design decisions & constraints
+
+Some of these are the interesting part — most were forced by real boundaries:
+
+- **Claude can't send email, by design.** The Gmail connector exposes `create_draft` but no send. Rather than work around it, sending is an explicit human click in the app over SMTP. Same for archiving: the *server* can't call Claude's connector, so it does label changes itself over IMAP with the same app password.
+- **Archive is a label change, never a delete.** It removes `\Inbox` via Gmail's `X-GM-LABELS`; the thread stays in All Mail. Undo re-adds it.
+- **SMTP replies thread by subject** (`Re: …`). The connector doesn't expose RFC-822 Message-IDs, so `In-Reply-To` can't be set. Gmail groups these fine; if a recipient's client splits the thread, use `approve card N` for a perfectly-threaded Gmail draft.
+- **The UI polls local state, not Gmail.** Refreshing the page never fetches mail — only a sweep does. This keeps the app instant and makes Gmail access explicit.
+- **Rewrites use the CLI, not the API.** `claude -p` uses your existing subscription instead of billing tokens. The tradeoff is a ~7 s cold-start floor that no flag removes without breaking auth.
+- **Bounded growth.** Sync-out keeps "To do" mirroring reality, and pruning caps the live set at *To do + the last week of cleared cards*, so the app stays fast indefinitely. Full history survives in `log.jsonl`.
+- **Payments are never automated.** Renewals and forms become decision cards for you.
+
+## Privacy
+
+Everything personal stays local and is gitignored:
+
+- `.env` — your app password
+- `state/` — cards, sweep state, and the audit log (real senders, subjects, drafts)
+- `voice/voice.md` — your writing patterns
+
+The server recreates `state/` on startup, so a fresh clone runs with an empty inbox.
+
+---
 
 ## Files
 
-    app/server.mjs      zero-dependency node server (UI + actions + SMTP)
-    app/ui/index.html   the card feed
-    state/              ALL state: sweep.json, cards/card-NN.json, log.jsonl
-    voice/voice.md      your writing style
-    CLAUDE.md           the sweep procedure Claude follows
+```
+app/server.mjs                       zero-dep server: UI, card actions, SMTP send, IMAP archive
+app/prune.mjs                        deletes cards cleared more than 7 days ago
+app/ui/index.html                    the card feed (tabs, drafts, tweak box)
+.claude/skills/inbox-sweep/SKILL.md  the canonical sweep procedure
+.claude/launch.json                  dev-server config
+state/                               ALL state — sweep.json, cards/card-NN.json, log.jsonl
+voice/voice.md                       your writing style (gitignored)
+CLAUDE.md                            project instructions for Claude
+```
+
+### Card schema
+
+```jsonc
+{
+  "id": 12,
+  "threadId": "…",
+  "kind": "single | bulk",
+  "status": "pending | sent | done | skipped | archived",
+  "category": "meeting | task | decision | follow-up | fyi | waiting | personal",
+  "from": "Name <email>", "subject": "…", "date": "ISO",
+  "summary":  "what it's about",
+  "proposal": "the proposed next action",
+  "draft":    { "to": [], "cc": [], "subject": "Re: …", "body": "…", "lastMessageId": "…" },
+  "attachments": [ { "filename": "…", "mimeType": "…" } ],
+  "threads":     [ /* bulk cards only */ ],
+  "history":     [ { "ts": "…", "actor": "claude | user:ui", "event": "…" } ]
+}
+```
+
+---
+
+Built with [Claude Code](https://claude.com/claude-code).
