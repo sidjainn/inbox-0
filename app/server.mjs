@@ -79,7 +79,7 @@ function encodeHeader(text) {
   return /[^\x20-\x7e]/.test(text) ? `=?UTF-8?B?${Buffer.from(text, 'utf8').toString('base64')}?=` : text;
 }
 
-function smtpSend({ user, pass, to, cc = [], subject, body }) {
+function smtpSend({ user, pass, to, cc = [], subject, body, inReplyTo, references }) {
   return new Promise((resolve, reject) => {
     const rcpts = [...to, ...cc];
     const msg = [
@@ -89,6 +89,9 @@ function smtpSend({ user, pass, to, cc = [], subject, body }) {
       `Subject: ${encodeHeader(subject)}`,
       `Date: ${new Date().toUTCString()}`,
       `Message-ID: <sweep-${Date.now()}-${Math.random().toString(36).slice(2)}@gmail.com>`,
+      // without these two the reply starts a brand-new Gmail thread
+      inReplyTo ? `In-Reply-To: ${inReplyTo}` : null,
+      inReplyTo ? `References: ${[references, inReplyTo].filter(Boolean).join(' ')}` : null,
       'MIME-Version: 1.0',
       'Content-Type: text/plain; charset=utf-8',
       'Content-Transfer-Encoding: 8bit',
@@ -156,15 +159,26 @@ function smtpSend({ user, pass, to, cc = [], subject, body }) {
   });
 }
 
-// ---------- minimal IMAP client (imap.gmail.com:993) for archive/undo ----------
-// Archive on Gmail = remove the \Inbox label. Undo = add it back. Uses the
-// X-GM-LABELS extension so nothing is moved or trashed. Same app password as SMTP.
+// ---------- minimal IMAP client (imap.gmail.com:993) ----------
+// Two jobs: archive/undo via the X-GM-LABELS extension (nothing is moved or
+// trashed), and fetching the RFC-822 Message-ID a reply needs to thread
+// correctly — the Gmail connector never exposes that header. Same app password
+// as SMTP.
 
-function thridDecimal(hexThreadId) {
-  return BigInt('0x' + hexThreadId).toString();
+function gmailIdDecimal(hexId) {
+  return BigInt('0x' + hexId).toString();
 }
 
-function imapLabelThreads({ user, pass, threadIds, unarchive = false }) {
+function parseSearch(lines) {
+  for (const l of lines) {
+    const m = l.match(/^\* SEARCH(.*)$/);
+    if (m) return m[1].trim().split(/\s+/).filter(Boolean);
+  }
+  return [];
+}
+
+// opens a session, runs `job(send)`, logs out, resolves with the job's value
+function imapSession({ user, pass }, job) {
   return new Promise((resolve, reject) => {
     const sock = tls.connect(993, 'imap.gmail.com', { servername: 'imap.gmail.com' });
     sock.setTimeout(25000, () => fail(new Error('IMAP timeout')));
@@ -210,36 +224,50 @@ function imapLabelThreads({ user, pass, threadIds, unarchive = false }) {
       }
     });
 
-    function parseSearch(lines) {
-      for (const l of lines) {
-        const m = l.match(/^\* SEARCH(.*)$/);
-        if (m) return m[1].trim().split(/\s+/).filter(Boolean);
-      }
-      return [];
-    }
-
     async function run() {
       try {
         await send(`LOGIN "${user}" "${pass}"`);
-        const box = unarchive ? '"[Gmail]/All Mail"' : 'INBOX';
-        await send(`SELECT ${box}`);
-        let touched = 0;
-        for (const tid of threadIds) {
-          const r = await send(`UID SEARCH X-GM-THRID ${thridDecimal(tid)}`);
-          const uids = parseSearch(r.lines);
-          if (!uids.length) continue;
-          const op = unarchive ? '+X-GM-LABELS (\\Inbox)' : '-X-GM-LABELS (\\Inbox)';
-          await send(`UID STORE ${uids.join(',')} ${op}`);
-          touched += 1;
-        }
+        const out = await job(send);
         await send('LOGOUT').catch(() => {});
         settled = true;
         sock.end();
-        resolve({ touched });
+        resolve(out);
       } catch (e) {
         fail(e);
       }
     }
+  });
+}
+
+function imapLabelThreads({ user, pass, threadIds, unarchive = false }) {
+  return imapSession({ user, pass }, async (send) => {
+    await send(`SELECT ${unarchive ? '"[Gmail]/All Mail"' : 'INBOX'}`);
+    let touched = 0;
+    for (const tid of threadIds) {
+      const r = await send(`UID SEARCH X-GM-THRID ${gmailIdDecimal(tid)}`);
+      const uids = parseSearch(r.lines);
+      if (!uids.length) continue;
+      await send(`UID STORE ${uids.join(',')} ${unarchive ? '+' : '-'}X-GM-LABELS (\\Inbox)`);
+      touched += 1;
+    }
+    return { touched };
+  });
+}
+
+// Look up the real RFC-822 Message-ID (and References chain) of the message
+// being replied to, so the outgoing mail threads instead of starting anew.
+function imapFetchReplyHeaders({ user, pass, gmailMessageId }) {
+  return imapSession({ user, pass }, async (send) => {
+    await send('SELECT "[Gmail]/All Mail"'); // works whether or not it's still in the inbox
+    const r = await send(`UID SEARCH X-GM-MSGID ${gmailIdDecimal(gmailMessageId)}`);
+    const uids = parseSearch(r.lines);
+    if (!uids.length) return null;
+    const f = await send(`UID FETCH ${uids[0]} (BODY.PEEK[HEADER.FIELDS (MESSAGE-ID REFERENCES)])`);
+    const text = f.lines.join('\n');
+    const messageId = (text.match(/^Message-ID:\s*(<[^>]+>)/mi) || [])[1];
+    const references = (text.match(/^References:\s*([\s\S]*?)(?=\n\S|\n\n|$)/mi) || [])[1];
+    if (!messageId) return null;
+    return { messageId, references: (references || '').replace(/\s+/g, ' ').trim() };
   });
 }
 
@@ -357,16 +385,30 @@ const server = http.createServer(async (req, res) => {
         if (!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD) {
           return json(res, 400, { error: 'SMTP not configured — fill .env (see .env.example)' });
         }
+        const pass = env.GMAIL_APP_PASSWORD.replace(/\s+/g, '');
+        // fetch the original's Message-ID over IMAP so the reply threads
+        // properly; if it can't be found we still send, just unthreaded
+        let hdrs = null;
+        if (card.draft.lastMessageId) {
+          hdrs = await imapFetchReplyHeaders({
+            user: env.GMAIL_USER, pass, gmailMessageId: card.draft.lastMessageId,
+          }).catch((e) => {
+            appendLog({ actor: 'server', event: 'threading lookup failed', cardId: card.id, detail: String(e.message || e) });
+            return null;
+          });
+        }
         await smtpSend({
           user: env.GMAIL_USER,
-          pass: env.GMAIL_APP_PASSWORD.replace(/\s+/g, ''),
+          pass,
           to: card.draft.to,
           cc: card.draft.cc || [],
           subject: card.draft.subject,
           body: card.draft.body,
+          inReplyTo: hdrs?.messageId,
+          references: hdrs?.references,
         });
         card.status = 'sent';
-        touch(card, 'user:ui', 'sent', `to ${card.draft.to.join(', ')}`);
+        touch(card, 'user:ui', 'sent', `to ${card.draft.to.join(', ')}${hdrs ? ' (threaded)' : ' (new thread — no Message-ID found)'}`);
       } else if (action === 'done') {
         card.status = 'done';
         touch(card, 'user:ui', 'marked done');
