@@ -418,6 +418,9 @@ const server = http.createServer(async (req, res) => {
     try {
       appendLog({ actor: 'user:ui', event: 'tweak requested', cardId: card.id, detail: instruction });
       const body = await aiRewrite(card, instruction.trim());
+      // keep the first machine-written version — the diff vs what you actually
+      // send is the training signal the daily distillation pass learns from
+      if (!card.draft.originalBody) card.draft.originalBody = card.draft.body;
       card.draft.body = body;
       touch(card, 'claude:cli', 'draft rewritten', `instruction: ${instruction.trim()}`);
       json(res, 200, { ok: true, body });
@@ -434,6 +437,7 @@ const server = http.createServer(async (req, res) => {
     if (!card || !card.draft) return json(res, 404, { error: 'no such draft' });
     const { body } = await readBody(req).catch(() => ({}));
     if (typeof body === 'string' && body.trim() && body !== card.draft.body) {
+      if (!card.draft.originalBody) card.draft.originalBody = card.draft.body;
       card.draft.body = body;
       touch(card, 'user:ui', 'draft edited inline');
     }
