@@ -360,6 +360,10 @@ const COMPOSE_SYSTEM =
   'You compose one new outbound email from an instruction. Follow the style rules exactly. ' +
   'Resolve the recipient from the people file. Never invent an address — if no real one is available, return an empty "to". ' +
   'Facts you cannot know go in [square brackets] for the user to fill. ' +
+  // a vague instruction used to get a clarifying question back instead of an
+  // email; there is nobody on the other end of the pipe to answer it
+  'Never ask a question and never add a note before or after the object. A vague instruction is not a reason to stop: ' +
+  'write the most reasonable email it implies and bracket whatever you had to guess. ' +
   'Output ONLY a JSON object — no prose, no code fences — with keys: ' +
   'to (array of addresses), cc (array), subject (string), body (string, greeting through sign-off), ' +
   'summary (a sentence or two on what this email is and why it is going out), proposal (the next action, one line).';
@@ -382,19 +386,58 @@ function composePrompt(instruction) {
   ].join('\n');
 }
 
-// haiku sometimes wraps the object in a fence or a sentence — take the outermost braces
-function extractJson(text) {
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-  const raw = fenced ? fenced[1] : text;
-  const start = raw.indexOf('{');
-  const end = raw.lastIndexOf('}');
-  if (start < 0 || end < start) throw new Error('claude CLI returned no JSON');
-  return JSON.parse(raw.slice(start, end + 1));
+// The reply is meant to be one bare JSON object, but it can arrive fenced, or
+// with a note appended after it. Scan every balanced {...} span and take the
+// first that actually looks like the email, rather than trusting the outermost
+// braces — a trailing note containing one would swallow the whole reply.
+function extractEmail(text) {
+  const spans = [];
+  let depth = 0;
+  let start = -1;
+  let inStr = false;
+  let esc = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === '{') { if (depth === 0) start = i; depth += 1; }
+    else if (ch === '}') { depth -= 1; if (depth === 0 && start >= 0) spans.push(text.slice(start, i + 1)); }
+  }
+  for (const span of spans) {
+    try {
+      const d = JSON.parse(span);
+      if (d && d.subject && d.body) return d;
+    } catch { /* not this one */ }
+  }
+  return null;
+}
+
+// A vague instruction can still draw a clarifying question instead of an email.
+// Retry once, then hand the model's own words back to the user — "returned no
+// JSON" tells them nothing they can act on.
+async function composeEmail(instruction) {
+  const prompt = COMPOSE_SYSTEM + '\n\n' + composePrompt(instruction);
+  let last = '';
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    last = await claudeCLI(prompt);
+    const d = extractEmail(last);
+    if (d) return d;
+    appendLog({ actor: 'server', event: 'compose retry', detail: last.slice(0, 300) });
+  }
+  // a refusal usually comes back as a well-formed object with empty subject and
+  // body and the reason in summary; that reason is the useful part
+  const refusal = extractEmail(last.replace(/"(subject|body)":\s*""/g, '"$1":"?"'))?.summary;
+  const said = (refusal || last).replace(/\s+/g, ' ').trim().slice(0, 200);
+  throw new Error(`could not draft that — claude said: "${said}"`);
 }
 
 async function composeCard(instruction) {
-  const d = extractJson(await claudeCLI(COMPOSE_SYSTEM + '\n\n' + composePrompt(instruction)));
-  if (!d.subject || !d.body) throw new Error('compose returned no subject/body');
+  const d = await composeEmail(instruction);
   const to = (Array.isArray(d.to) ? d.to : []).filter(Boolean);
   const now = new Date().toISOString();
   // re-read on write: a sweep may have added cards while the CLI was running
