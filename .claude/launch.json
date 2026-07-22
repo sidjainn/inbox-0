@@ -5,7 +5,8 @@
       "name": "inbox-sweep",
       "runtimeExecutable": "node",
       "runtimeArgs": ["app/server.mjs"],
-      "port": 4177
+      "port": 4177,
+      "autoPort": true
     }
   ]
 }
