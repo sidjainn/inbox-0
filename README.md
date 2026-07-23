@@ -127,7 +127,7 @@ The canonical procedure lives in [`.claude/skills/inbox-sweep/SKILL.md`](.claude
 
 ## Make it yours
 
-Three plain-markdown files decide how good the drafts are. All are read fresh on every sweep, so editing one takes effect immediately — no restart, no code.
+A few plain-markdown files decide how good the drafts are. All are read fresh on every sweep, so editing one takes effect immediately — no restart, no code.
 
 | File | What it controls |
 |---|---|
@@ -136,9 +136,9 @@ Three plain-markdown files decide how good the drafts are. All are read fresh on
 | `context/people.md` | **Who you're talking to.** One line per correspondent: the register you use with them and what's currently open. A reply to an investor and one to a vendor shouldn't read the same. |
 | `workflows/*.md` | **When to chase.** One file per follow-up rule, with its own trigger, silence threshold, follow-up limit and tone. Add a file, get a new workflow. |
 
-Claude can build the first three for you — *"mine my sent mail and write voice.md"*, *"build people.md from my threads"*. Each ships a committed `.example.md` template; the real files are gitignored because they're personal.
+Claude can build the first three for you — *"mine my sent mail and write voice.md"*, *"build people.md from my threads"*. Every one of these ships a committed `.example.md` template; the real files are gitignored because they name real people, and workflows real Drive IDs. Copy a template, drop the `.example`, fill it in.
 
-Workflows are the one people tune most. `workflows/cold-outreach.md`, for instance, sets a 3-day silence threshold, caps at two nudges, insists the follow-up carry something new rather than "just bumping this", and can attach a Drive file (a pilot signup form, a deck) for the draft to offer. Change a number, change the behaviour.
+Workflows are the one people tune most. `workflows/cold-outreach.md`, for instance, sets a 3-day silence threshold, caps at two nudges, insists the follow-up carry something new rather than "just bumping this", and can attach a Drive file (a pilot signup form, a deck) for the draft to offer. Change a number, change the behaviour — or set `enabled: false` in its frontmatter to switch a workflow off without deleting it.
 
 ---
 
@@ -173,7 +173,7 @@ app/server.mjs                       zero-dep server: UI, card actions, compose,
 app/prune.mjs                        deletes cards cleared more than 7 days ago
 app/ui/index.html                    the card feed (tabs, drafts, tweak box, new-email box)
 .claude/skills/inbox-sweep/SKILL.md  the canonical sweep procedure + card schema
-workflows/*.md                       follow-up rules — edit these to tune or add workflows
+workflows/*.md                       follow-up rules (gitignored; .example.md templates ship)
 .claude/launch.json                  dev-server config
 state/                               ALL state — sweep.json, cards/card-NN.json, log.jsonl
 voice/voice.md                       your writing style (gitignored)

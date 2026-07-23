@@ -2,6 +2,14 @@
 
 Follow-up rules the sweep executes. One file per workflow. **These are meant to be edited by you** — add a file, change a threshold, attach a Drive doc, and the next sweep picks it up. Nothing here is compiled or registered anywhere; the skill reads this directory.
 
+Your live `*.md` files are gitignored (they name real people and Drive IDs). The committed `*.example.md` files are working templates — copy one, drop the `.example`, fill in the specifics:
+
+```bash
+cp workflows/cold-outreach.example.md workflows/cold-outreach.md
+```
+
+`README.md` and every `*.example.md` are **templates, never executed** — the sweep only runs the other `*.md` files here.
+
 ## Contract
 
 Each workflow is a markdown file with frontmatter for the mechanical bits and prose for the judgement:
@@ -21,9 +29,9 @@ resources:                   # optional; omit if none
 ---
 ```
 
-Then, in prose: **what the draft must do**, **what it must never do**, and ideally one example line in sid's voice.
-
 **Turning a workflow off:** set `enabled: false` and the sweep skips it (and notes it skipped it), leaving the file and your tuning intact. A missing `enabled` counts as on, so existing workflows keep firing. To remove one entirely, delete the file.
+
+Then, in prose: **what the draft must do**, **what it must never do**, and ideally one example line in your voice.
 
 ## Rules the sweep applies to all workflows
 
@@ -31,9 +39,9 @@ Then, in prose: **what the draft must do**, **what it must never do**, and ideal
 - The follow-up number is recorded in card history so the count survives across sweeps.
 - At `max_followups`, stop. Mark the card `skipped` with "no response after N follow-ups". Don't quietly keep nudging.
 - **Drive access is allow-listed:** the sweep may only open files named in a workflow's `resources`. It must not search Drive or open anything else, even if it looks relevant.
-- Never fire on newsletters, receipts, no-reply senders, or sid's own silent-mind mail.
+- Never fire on newsletters, receipts, no-reply senders, or your own systems' mail.
 - If a workflow would fire but the context makes it pointless (the thing already happened, a meeting is already booked), skip it and say why in the sweep summary.
 
 ## Adding one
 
-Drop a new `.md` in here following the contract. Good candidates sid has mentioned: pilot-user onboarding chase, investor update cadence, invoice/payment follow-up.
+Drop a new `.md` in here following the contract. Good candidates: pilot-user onboarding chase, investor update cadence, invoice/payment follow-up.

@@ -74,14 +74,16 @@ Three files supply everything a good draft needs. Load all three at the start of
 
     **The workflows are defined in `workflows/*.md`, not here.** Read that directory each sweep and execute what it contains — the user edits those files to tune thresholds, change tone, attach Drive resources, or add entirely new workflows. `workflows/README.md` documents the frontmatter contract. Do not hardcode a remembered list of workflows; if a file is added, it takes effect.
 
+    **Which files are live workflows.** An active workflow is a `workflows/*.md` file with workflow frontmatter (a `name`). **Skip `README.md` and every `*.example.md`** — those are documentation and templates, not workflows to run.
+
     **Skip a disabled workflow.** If a workflow's frontmatter says `enabled: false`, don't run it — note once in the sweep summary that it's off. A missing `enabled` counts as enabled, so existing workflows keep firing.
 
     Mechanics common to all of them:
-    - Search `in:sent newer_than:30d`. A workflow fires when **sid sent the last message** and the thread has been quiet for at least its `silence_days`.
+    - Search `in:sent newer_than:30d`. A workflow fires when **the user sent the last message** and the thread has been quiet for at least its `silence_days`.
     - Raise a card with `category: "follow-up"`, `bucket: "workflow"`, and `workflow: <name from frontmatter>`. Record the follow-up number in history so the count survives across sweeps.
     - At the workflow's `max_followups`, stop: mark the card `skipped` with "no response after N follow-ups". Never silently continue.
     - **Drive is allow-listed.** You may open only the files named in a workflow's `resources`. Never search Drive or open anything else, however relevant it looks.
-    - Skip threads that don't want a reply (newsletters, receipts, no-reply senders, his own silent-mind mail), and skip a firing whose premise is already resolved (a meeting got booked, the thing arrived) — say why in the summary.
+    - Skip threads that don't want a reply (newsletters, receipts, no-reply senders, the user's own systems' mail), and skip a firing whose premise is already resolved (a meeting got booked, the thing arrived) — say why in the summary.
 
 10. **Learn from corrections (distillation — runs in this same daily pass).** The corrections you already collected are the highest-value signal in the system; fold them in rather than discarding them:
     - Read the recent `log.jsonl` entries for `tweak requested` (explicit instructions) and, for cards with `draft.originalBody`, diff `originalBody` → current `body` (what you wrote vs what he actually kept).
