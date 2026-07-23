@@ -137,6 +137,10 @@
   .card.cleared:hover{opacity:1}
 
   .card-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  /* the status stamp is absolute in the top-right corner; every non-pending card
+     has one, so keep the right-aligned timestamp out of its lane (widest is
+     "archived"). archive_queued is stamped too but isn't in the cleared set. */
+  .card:not([data-status="pending"]) .card-top{padding-right:100px}
   .no{font-family:var(--mono);font-weight:600;font-size:var(--t-mono);letter-spacing:var(--track-wide);color:var(--ink-faint);
     border:1px solid var(--line);border-radius:999px;padding:2px 9px}
   .tag{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;color:var(--accent)}
