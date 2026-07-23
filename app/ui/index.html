@@ -168,6 +168,14 @@
   .draft .label{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);color:var(--ink-faint);
     text-transform:uppercase;margin-bottom:7px}
   .draft .meta{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-soft);margin-bottom:9px;overflow-wrap:anywhere}
+  /* editable recipients on a pending draft */
+  .recips{display:grid;grid-template-columns:auto 1fr;gap:6px 8px;align-items:center;margin-bottom:9px}
+  .recips label{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);
+    text-transform:uppercase;color:var(--ink-faint)}
+  .recip{width:100%;font-family:var(--mono);font-size:var(--t-mono);color:var(--ink);background:var(--card);
+    border:1px solid var(--line);border-radius:7px;padding:6px 9px;transition:border-color .18s,box-shadow .18s}
+  .recip:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .recip::placeholder{color:var(--ink-faint);opacity:.7}
   .draft .body{font-size:var(--t-body);line-height:1.65;white-space:pre-wrap;outline:none;border-radius:7px;padding:4px 6px;
     transition:background .18s, box-shadow .18s}
   .draft .body[contenteditable="true"]:hover{background:var(--card)}
@@ -341,11 +349,20 @@ function cardHtml(c, smtpReady) {
 
   let draft = '';
   if (c.draft) {
+    const pending = c.status === 'pending';
+    // pending drafts get editable to/cc fields; cleared ones show a static line
+    const recips = pending
+      ? `<div class="recips">
+          <label>to</label><input class="recip" data-field="to" data-card="${c.id}" value="${esc(c.draft.to.join(', '))}" placeholder="add an address" spellcheck="false">
+          <label>cc</label><input class="recip" data-field="cc" data-card="${c.id}" value="${esc((c.draft.cc || []).join(', '))}" placeholder="none" spellcheck="false">
+        </div>
+        <div class="meta">${esc(c.draft.subject)}</div>`
+      : `<div class="meta">to: ${esc(c.draft.to.join(', '))}${c.draft.cc?.length ? ` &nbsp;cc: ${esc(c.draft.cc.join(', '))}` : ''} &nbsp;·&nbsp; ${esc(c.draft.subject)}</div>`;
     draft = `
       <div class="draft">
         <div class="label">${isCompose ? 'draft email' : 'draft reply'}</div>
-        <div class="meta">to: ${esc(c.draft.to.join(', '))}${c.draft.cc?.length ? ` &nbsp;cc: ${esc(c.draft.cc.join(', '))}` : ''} &nbsp;·&nbsp; ${esc(c.draft.subject)}</div>
-        <div class="body" contenteditable="${c.status === 'pending'}" data-card="${c.id}">${esc(c.draft.body)}</div>
+        ${recips}
+        <div class="body" contenteditable="${pending}" data-card="${c.id}">${esc(c.draft.body)}</div>
         ${c.status === 'pending' ? `
         <div class="tweak">
           <input type="text" data-tweak-input="${c.id}"
@@ -524,6 +541,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches('[data-tweak-input]')) tweak(e.target.dataset.tweakInput);
   if (e.key === 'Enter' && e.target.id === 'compose-input') compose();
+  if (e.key === 'Enter' && e.target.matches('input.recip')) e.target.blur(); // blur → focusout saves
 });
 
 // `toggle` doesn't bubble — capture it so open accordions survive the next repaint
@@ -534,20 +552,30 @@ document.addEventListener('toggle', (e) => {
 }, true);
 
 document.addEventListener('focusout', async (e) => {
-  const el = e.target.closest('.draft .body[contenteditable="true"]');
-  if (!el) return;
-  await fetch(`/api/card/${el.dataset.card}/draft`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ body: el.innerText }),
-  });
-  lastPayload = '';
+  const body = e.target.closest('.draft .body[contenteditable="true"]');
+  if (body) {
+    await fetch(`/api/card/${body.dataset.card}/draft`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: body.innerText }),
+    });
+    lastPayload = '';
+    return;
+  }
+  const recip = e.target.closest('input.recip');
+  if (recip) {
+    await fetch(`/api/card/${recip.dataset.card}/draft`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ [recip.dataset.field]: recip.value }),
+    });
+    lastPayload = '';
+  }
 });
 
 async function poll(force) {
   // interval polls yield to active typing/rewrites; forced polls (after a click) always repaint
   if (!force) {
     const ae = document.activeElement;
-    if (ae && (ae.isContentEditable || ae.matches?.('[data-tweak-input]'))) return;
+    if (ae && (ae.isContentEditable || ae.matches?.('[data-tweak-input], input.recip'))) return;
     if (document.querySelector('.tweak.busy')) return;
   }
   try {

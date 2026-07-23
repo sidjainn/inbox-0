@@ -303,26 +303,45 @@ const CLAUDE_BIN = process.env.CLAUDE_BIN
   || 'claude';
 
 const REWRITE_SYSTEM =
-  'You rewrite one email draft body. Apply the instruction. Follow the style rules exactly. ' +
-  'Output ONLY the new email body, greeting through sign-off. No commentary, no subject line, no quoting of these instructions.';
+  'You revise one email draft. Apply the instruction, following the style rules exactly. ' +
+  'The instruction may change the wording, the recipients (to/cc), the subject, or several at once. ' +
+  '**Change only what the instruction asks and copy everything else verbatim** — a wording tweak keeps the same to/cc/subject; a recipient tweak keeps the same body. ' +
+  'Resolve any names in the instruction from the people file; never invent an address, and if a name cannot be resolved, leave the recipients unchanged. ' +
+  'Output ONLY a JSON object — no prose, no code fences — with keys: to (array of addresses), cc (array), subject (string), body (string, greeting through sign-off).';
 
 function rewritePrompt(card, instruction) {
-  const voicePath = path.join(ROOT, 'voice', 'voice.md');
-  const voice = fs.existsSync(voicePath) ? fs.readFileSync(voicePath, 'utf8') : '';
+  const read = (...p) => {
+    const f = path.join(ROOT, ...p);
+    return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+  };
   return [
     '--- STYLE RULES ---',
-    voice,
-    '--- EMAIL BEING REPLIED TO ---',
-    `From: ${card.from}`,
-    `Subject: ${card.subject}`,
-    `Context: ${card.summary}`,
+    read('voice', 'voice.md'),
+    '--- PEOPLE (resolve any names in the instruction from here) ---',
+    read('context', 'people.md'),
+    '--- CONTEXT ---',
+    `Subject line context: ${card.subject}`,
+    `What the thread is about: ${card.summary}`,
     '',
-    '--- CURRENT DRAFT BODY ---',
-    card.draft.body,
+    '--- CURRENT DRAFT (JSON) ---',
+    JSON.stringify({
+      to: card.draft.to,
+      cc: card.draft.cc || [],
+      subject: card.draft.subject,
+      body: card.draft.body,
+    }, null, 2),
     '',
     '--- INSTRUCTION ---',
     instruction,
   ].join('\n');
+}
+
+// split a "a@b.com, c@d.com" string (or an array) into a clean address list.
+// keeps only tokens that look like addresses so a stray word can't become a
+// recipient; the field repaints with what was saved, so a dropped token shows.
+function parseAddrs(v) {
+  const raw = Array.isArray(v) ? v : String(v ?? '').split(/[,;\s]+/);
+  return raw.map((s) => String(s).trim()).filter((s) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s));
 }
 
 function claudeCLI(prompt) {
@@ -347,8 +366,12 @@ function claudeCLI(prompt) {
   });
 }
 
-function aiRewrite(card, instruction) {
-  return claudeCLI(REWRITE_SYSTEM + '\n\n' + rewritePrompt(card, instruction));
+// returns { to, cc, subject, body } — the full revised draft, not just the body,
+// so a recipient or subject instruction actually lands somewhere
+async function aiRewrite(card, instruction) {
+  const d = extractEmail(await claudeCLI(REWRITE_SYSTEM + '\n\n' + rewritePrompt(card, instruction)));
+  if (!d) throw new Error('rewrite returned no usable draft');
+  return d;
 }
 
 // ---------- New email: a card composed from a natural-language instruction ----------
@@ -612,13 +635,31 @@ const server = http.createServer(async (req, res) => {
     if (!instruction || !instruction.trim()) return json(res, 400, { error: 'empty instruction' });
     try {
       appendLog({ actor: 'user:ui', event: 'tweak requested', cardId: card.id, detail: instruction });
-      const body = await aiRewrite(card, instruction.trim());
+      const d = await aiRewrite(card, instruction.trim());
+      // apply each field, but never let the model blank out recipients it was
+      // told to leave alone: fall back to the current values when it returns
+      // nothing usable for a field
+      const next = {
+        to: Array.isArray(d.to) ? d.to.filter(Boolean) : card.draft.to,
+        cc: Array.isArray(d.cc) ? d.cc.filter(Boolean) : (card.draft.cc || []),
+        subject: (typeof d.subject === 'string' && d.subject.trim()) ? d.subject.trim() : card.draft.subject,
+        body: d.body,
+      };
+      const changed = [];
+      if (next.body !== card.draft.body) changed.push('body');
+      if (next.to.join(',') !== card.draft.to.join(',')) changed.push('to');
+      if (next.cc.join(',') !== (card.draft.cc || []).join(',')) changed.push('cc');
+      if (next.subject !== card.draft.subject) changed.push('subject');
       // keep the first machine-written version — the diff vs what you actually
       // send is the training signal the daily distillation pass learns from
       if (!card.draft.originalBody) card.draft.originalBody = card.draft.body;
-      card.draft.body = body;
-      touch(card, 'claude:cli', 'draft rewritten', `instruction: ${instruction.trim()}`);
-      json(res, 200, { ok: true, body });
+      Object.assign(card.draft, next);
+      // compose cards show their recipients in the header line
+      if (card.kind === 'compose') {
+        card.from = next.to.length ? `you → ${next.to.join(', ')}` : 'you → [no recipient resolved]';
+      }
+      touch(card, 'claude:cli', 'draft rewritten', `instruction: ${instruction.trim()}${changed.length ? ` (${changed.join(', ')})` : ' (no change)'}`);
+      json(res, 200, { ok: true });
     } catch (e) {
       appendLog({ actor: 'server', event: 'tweak failed', cardId: card.id, detail: String(e.message || e) });
       json(res, 500, { error: String(e.message || e) });
@@ -630,11 +671,28 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && draftMatch) {
     const card = readCard(Number(draftMatch[1]));
     if (!card || !card.draft) return json(res, 404, { error: 'no such draft' });
-    const { body } = await readBody(req).catch(() => ({}));
-    if (typeof body === 'string' && body.trim() && body !== card.draft.body) {
+    const patch = await readBody(req).catch(() => ({}));
+    const changed = [];
+    if (typeof patch.body === 'string' && patch.body.trim() && patch.body !== card.draft.body) {
       if (!card.draft.originalBody) card.draft.originalBody = card.draft.body;
-      card.draft.body = body;
-      touch(card, 'user:ui', 'draft edited inline');
+      card.draft.body = patch.body;
+      changed.push('body');
+    }
+    // to/cc are sent as raw strings from the inline fields; parse to a clean list
+    for (const field of ['to', 'cc']) {
+      if (patch[field] === undefined) continue;
+      const next = parseAddrs(patch[field]);
+      if (next.join(',') !== (card.draft[field] || []).join(',')) {
+        card.draft[field] = next;
+        changed.push(field);
+      }
+    }
+    if (changed.length) {
+      // a compose card's header line mirrors its recipients — keep it in sync
+      if (card.kind === 'compose' && changed.includes('to')) {
+        card.from = card.draft.to.length ? `you → ${card.draft.to.join(', ')}` : 'you → [no recipient resolved]';
+      }
+      touch(card, 'user:ui', 'draft edited inline', changed.join(', '));
     }
     return json(res, 200, { ok: true });
   }
