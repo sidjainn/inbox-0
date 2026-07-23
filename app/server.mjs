@@ -449,6 +449,10 @@ async function composeCard(instruction) {
     bucket: null,
     status: 'pending',
     category: 'compose',
+    // the exact words the user typed, kept verbatim: it's the only record of
+    // intent for a from-scratch email, and the recipients/subject are only ever
+    // as good as this. History detail can be pruned; this stays on the card.
+    instruction,
     from: to.length ? `you → ${to.join(', ')}` : 'you → [no recipient resolved]',
     subject: d.subject,
     date: now,

@@ -157,6 +157,12 @@
   .proposal b{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;
     color:var(--accent);display:block;margin-bottom:4px}
 
+  /* the verbatim prompt behind a composed email */
+  .asked{margin-top:10px;padding:9px 13px;border-left:2px solid var(--line);color:var(--ink-soft);
+    font-size:var(--t-small);line-height:1.5;font-style:italic}
+  .asked b{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;
+    color:var(--ink-faint);display:block;margin-bottom:3px;font-style:normal}
+
   /* ---------- draft ---------- */
   .draft{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--card-2)}
   .draft .label{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);color:var(--ink-faint);
@@ -400,6 +406,7 @@ function cardHtml(c, smtpReady) {
     <div class="from">${esc(c.from)}</div>
     <div class="subject">${esc(c.subject)}</div>
     <div class="summary">${esc(c.summary)}</div>
+    ${c.instruction ? `<div class="asked"><b>you asked</b>${esc(c.instruction)}</div>` : ''}
     ${c.attachments?.length ? `<div class="attach">${c.attachments.map(a => `
       <a class="chip" href="https://mail.google.com/mail/u/0/#inbox/${c.threadId}" target="_blank" rel="noopener">${attachIcon(a.mimeType)} ${esc(a.filename)} <span class="arrow">open in gmail ↗</span></a>`).join('')}</div>` : ''}
     <div class="proposal"><b>proposed</b>${esc(c.proposal)}</div>
