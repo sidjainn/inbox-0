@@ -36,7 +36,7 @@ Say "run a sweep" / "sweep again" → invoke the **`inbox-sweep` skill** and fol
 
 - Subject: what changed, imperative, no ticket noise.
 - Body: the *why*, and for a bug the actual root cause — not "fixed archiving" but what Gmail was doing and why it looked like it worked.
-- Never stage `.env`, `state/`, `context/me.md`, `context/people.md`, or `voice/voice.md`; check `git status` after a broad `git add`.
+- Never stage `.env`, `state/`, `context/me.md`, `context/people.md`, `voice/voice.md`, or the live `workflows/*.md` (the `*.example.md` templates and the README are fine); check `git status` after a broad `git add`.
 
 ## Rules
 
