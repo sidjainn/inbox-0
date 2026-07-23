@@ -74,6 +74,8 @@ Three files supply everything a good draft needs. Load all three at the start of
 
     **The workflows are defined in `workflows/*.md`, not here.** Read that directory each sweep and execute what it contains — the user edits those files to tune thresholds, change tone, attach Drive resources, or add entirely new workflows. `workflows/README.md` documents the frontmatter contract. Do not hardcode a remembered list of workflows; if a file is added, it takes effect.
 
+    **Skip a disabled workflow.** If a workflow's frontmatter says `enabled: false`, don't run it — note once in the sweep summary that it's off. A missing `enabled` counts as enabled, so existing workflows keep firing.
+
     Mechanics common to all of them:
     - Search `in:sent newer_than:30d`. A workflow fires when **sid sent the last message** and the thread has been quiet for at least its `silence_days`.
     - Raise a card with `category: "follow-up"`, `bucket: "workflow"`, and `workflow: <name from frontmatter>`. Record the follow-up number in history so the count survives across sweeps.

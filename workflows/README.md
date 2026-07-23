@@ -9,6 +9,7 @@ Each workflow is a markdown file with frontmatter for the mechanical bits and pr
 ```yaml
 ---
 name: cold_outreach          # goes into the card's `workflow` field
+enabled: true                # set false to switch this workflow off without deleting it
 trigger: <plain-English condition the sweep evaluates>
 silence_days: 3              # how long a thread must be quiet before it fires
 max_followups: 2             # then stop; card is marked skipped with a reason
@@ -21,6 +22,8 @@ resources:                   # optional; omit if none
 ```
 
 Then, in prose: **what the draft must do**, **what it must never do**, and ideally one example line in sid's voice.
+
+**Turning a workflow off:** set `enabled: false` and the sweep skips it (and notes it skipped it), leaving the file and your tuning intact. A missing `enabled` counts as on, so existing workflows keep firing. To remove one entirely, delete the file.
 
 ## Rules the sweep applies to all workflows
 
