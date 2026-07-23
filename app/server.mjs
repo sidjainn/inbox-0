@@ -79,7 +79,7 @@ function encodeHeader(text) {
   return /[^\x20-\x7e]/.test(text) ? `=?UTF-8?B?${Buffer.from(text, 'utf8').toString('base64')}?=` : text;
 }
 
-// "Siddharth Jain <sid@example.com>" — without a display name recipients just
+// "Jane Doe <jane@example.com>" — without a display name recipients just
 // see the raw address, since Gmail only adds your name in its own web client.
 function formatFrom(user, name) {
   if (!name) return user;
