@@ -1,13 +1,13 @@
 ---
 name: inbox-sweep
-description: Triage the Gmail inbox (last 7 days) into card files the Inbox Sweep app renders. Fetch inbox, dedup against existing cards, write per-thread cards with a summary, a proposed next action, and (when a reply/RSVP is warranted) a draft in the user's voice — including calendar-aware afternoon meeting slots. Runs interactively ("run a sweep") or on a schedule.
+description: Triage the Gmail inbox (last 7 days) into card files the Inbox Sweep app renders. Fetch inbox, dedup against existing cards, write per-thread cards with a summary, a proposed next action, and (when a reply/RSVP is warranted) a draft in the user's voice — including calendar-aware meeting slots. Runs interactively ("run a sweep") or on a schedule.
 ---
 
 # inbox-sweep
 
-Triage Siddharth's Gmail inbox into card files under `state/cards/` that the local Inbox Sweep app renders. You do the reading, triage, and drafting, and you write the state files. You never send email.
+Triage the user's Gmail inbox into card files under `state/cards/` that the local Inbox Sweep app renders. You do the reading, triage, and drafting, and you write the state files. You never send email.
 
-Project root: `/Users/sid-j/inbox-0`. Work there. If run headless/scheduled, `cd` there first.
+Work from the project root — the repository that contains `app/`, `state/`, and this `.claude/` skill. If run headless or scheduled, `cd` there first.
 
 ## Context engine — read before drafting anything
 
@@ -16,7 +16,7 @@ Three files supply everything a good draft needs. Load all three at the start of
 | File | Supplies |
 |---|---|
 | `voice/voice.md` | **Style** — greeting, sign-off, length, phrasing, scheduling prefs |
-| `context/me.md` | **Substance** — who he is, ek-ai, track record, standing positions |
+| `context/me.md` | **Substance** — who the user is, what they're building, track record, standing positions |
 | `context/people.md` | **Relationship** — who the correspondent is and the register to use |
 
 **Retrieval, per draft.** Before writing a reply, assemble: the correspondent's entry in `people.md` → the relevant part of `me.md` → the thread itself → past threads with that person (`search_threads from:<their email> OR to:<their email>`) when history matters (a follow-up, a re-engagement, anything referencing "as discussed"). Draft from that, not from the single email in isolation.
@@ -40,7 +40,7 @@ Three files supply everything a good draft needs. Load all three at the start of
 
 4b. **Reconcile / sync-out** — for every existing card still in `pending` (and `archive_queued`), check the thread's *current* Gmail state and clear cards the user already handled outside the app. This is what keeps the app honest; run it every sweep. **Skip `kind: "compose"` cards** — they have no `threadId` and nothing to reconcile against; only the user clears them.
     - Determine current state per thread. Cheapest: a thread present in the step-2 `in:inbox newer_than:7d` result is still in the inbox. For a **pending** card whose thread is **absent** from that result, confirm with `get_thread` / `search_threads in:anywhere` and read `labelIds`:
-      - `INBOX` present, and the **newest message is from the user** (sidjainn@gmail.com / `SENT`) and newer than the card → **you replied in Gmail** → set card `status: "sent"`, note it.
+      - `INBOX` present, and the **newest message is from the user** (their own address / the `SENT` label) and newer than the card → **you replied in Gmail** → set card `status: "sent"`, note it.
       - No `INBOX` label, not in trash → **archived in Gmail** → set `status: "archived"`, note it.
       - `TRASH`, or `get_thread` returns not-found/permission-denied → **deleted in Gmail** → set `status: "skipped"`, note "deleted in Gmail".
       - Still `INBOX`, no user reply → leave `pending`.
@@ -53,14 +53,14 @@ Three files supply everything a good draft needs. Load all three at the start of
    - **Exclude newsletters/promos entirely — do NOT card them.** Newsletters, marketing, course promos, product digests, "Promotions"/"Updates"-category bulk mail (substack, LinkedIn newsletters, Product Hunt/Groww/alphasignal digests, Maven/Scaler promos, vendor marketing, etc.) are skipped. Don't create individual or bulk cards for them. Just tally the count in `sweep.json` as `newslettersSkipped`.
    - **Individual card** for anything needing a decision, reply, RSVP, or task.
    - **Bulk buckets** for the remaining low-touch-but-relevant mail — group by `bucket`: `events_past`, `briefs_self`, `finance_notices`, etc. One card per bucket, threads listed under `threads[]`. (No `newsletters` bucket — those are excluded above.)
-   - Give every bulk thread a **`snippet`** (one or two lines from the search result) so the UI can render it as an expandable accordion instead of a bare subject line. For `briefs_self` — the morning briefs he actually wants to read in place — also store an **`excerpt`**: the first ~800 characters of the plaintext body, whitespace-collapsed, HTML stripped. `excerpt` wins over `snippet` in the UI.
+   - Give every bulk thread a **`snippet`** (one or two lines from the search result) so the UI can render it as an expandable accordion instead of a bare subject line. For `briefs_self` — the morning briefs the user actually wants to read in place — also store an **`excerpt`**: the first ~800 characters of the plaintext body, whitespace-collapsed, HTML stripped. `excerpt` wins over `snippet` in the UI.
 
 6. **Draft replies** (only where a reply is actually warranted) follow `voice/voice.md` exactly. Put facts you cannot know in `[brackets]` for the user — never invent specifics.
 
 7. **Calendar-aware meeting drafts.** If an email proposes a meeting or asks for a time:
    - `list_events` on the primary calendar for the relevant day(s).
-   - Offer **2–3 specific open slots in the afternoon (14:00–18:00 IST)** — mornings are focus time, never propose them. Default 30 min unless the email implies longer. Never propose a slot that clashes with an existing event.
-   - If the email already names a fixed afternoon time and the calendar is free, just confirm it in the draft.
+   - Offer **2–3 specific open slots inside the user's preferred window**, following the scheduling rules in `voice/voice.md` (protected hours, preferred times, timezone). Default 30 min unless the email implies longer. Never propose a slot in protected hours or one that clashes with an existing event.
+   - If the email already names a time that is free and inside the preferred window, just confirm it in the draft.
    - Put the options in the draft body per the format in `voice.md`.
 
 8. **Attachments.** For single cards, pull attachment metadata (`get_thread` FULL_CONTENT → `attachments[].filename/mimeType`) into the card's `attachments` array so the app can show a chip.
@@ -86,11 +86,11 @@ Three files supply everything a good draft needs. Load all three at the start of
     - Skip threads that don't want a reply (newsletters, receipts, no-reply senders, the user's own systems' mail), and skip a firing whose premise is already resolved (a meeting got booked, the thing arrived) — say why in the summary.
 
 10. **Learn from corrections (distillation — runs in this same daily pass).** The corrections you already collected are the highest-value signal in the system; fold them in rather than discarding them:
-    - Read the recent `log.jsonl` entries for `tweak requested` (explicit instructions) and, for cards with `draft.originalBody`, diff `originalBody` → current `body` (what you wrote vs what he actually kept).
+    - Read the recent `log.jsonl` entries for `tweak requested` (explicit instructions) and, for cards with `draft.originalBody`, diff `originalBody` → current `body` (what you wrote vs what the user actually kept).
     - Distil only **repeated, consistent** patterns into a durable rule, appended to `voice/voice.md` (style) or the relevant entry in `context/people.md` (per-person). One line per rule, plainly worded.
-    - **Ignore noise.** Single one-offs, experiments, and self-contradicting pairs are not signal — e.g. an "add X" followed later by "remove X" on the same card is him testing the feature, not a preference. Require a pattern to repeat across *different* cards before it becomes a rule.
+    - **Ignore noise.** Single one-offs, experiments, and self-contradicting pairs are not signal — e.g. an "add X" followed later by "remove X" on the same card is the user testing the feature, not a preference. Require a pattern to repeat across *different* cards before it becomes a rule.
     - Never let a learned rule override an explicit instruction in the moment.
-    - Log each rule you add (`event: "learned rule"`) so he can see — and delete — what the system inferred.
+    - Log each rule you add (`event: "learned rule"`) so the user can see — and delete — what the system inferred.
 
 11. **Prune cleared cards.** Run `node app/prune.mjs` from the project root. It hard-deletes card files whose status is cleared (`sent`/`done`/`skipped`/`archived`) and that have been cleared for **more than 7 days**, keeping the live set = To do + the last week of cleared cards so the app stays fast. Pending / `archive_queued` cards are never pruned. (Override window with `PRUNE_DAYS=N`.) Whenever you set a card to a cleared status yourself (e.g. sync-out in step 4b), also set its `clearedAt` to now so pruning ages it correctly.
 
@@ -117,5 +117,5 @@ Three files supply everything a good draft needs. Load all three at the start of
 ## Rules
 - Never send email. Only `create_draft` (for the chat "approve card N" flow) and, if asked, Gmail label changes. The app's Send button (SMTP) and Archive (IMAP) are the only send/label paths, driven by the user.
 - Don't disturb cards the user is working: only add new cards or reopen threads with genuinely new messages.
-- Convert everything to IST for display. Keep drafts short and in-voice.
+- Convert times to the user's timezone for display (per `voice/voice.md`). Keep drafts short and in-voice.
 - After writing, report a one-line summary: N new cards, buckets, anything that needs the user (drafts with `[brackets]`, decisions, tasks).

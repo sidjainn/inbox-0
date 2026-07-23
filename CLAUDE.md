@@ -9,7 +9,7 @@ Claude-native inbox app. Claude does the reading/triage/drafting and mutates sta
 | `.claude/skills/inbox-sweep/SKILL.md` | **The sweep procedure and the card schema.** Canonical — the 9am scheduled task and every manual sweep run it. |
 | `workflows/*.md` | **Follow-up workflow definitions** (trigger, thresholds, Drive resources, tone). User-editable; the skill executes whatever is there. |
 | `voice/voice.md` | Writing style — greeting, sign-off, length, scheduling preferences |
-| `context/me.md` | Who sid is, ek-ai, track record, standing positions |
+| `context/me.md` | Who the user is, what they're building, track record, standing positions |
 | `context/people.md` | Per-correspondent register and open threads |
 | `state/cards/card-NN.json` | One card per file — the source of truth the UI renders |
 | `state/sweep.json`, `state/log.jsonl` | Sweep metadata; append-only audit log (`{ts, actor, event, …}`, actors `claude`/`user:ui`/`server`/`prune`) |
