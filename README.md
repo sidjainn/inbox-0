@@ -142,6 +142,16 @@ A few plain-markdown files decide how good the drafts are. All are read fresh on
 | `context/people.md` | **Who you're talking to.** One line per correspondent: the register you use with them and what's currently open. A reply to an investor and one to a vendor shouldn't read the same. |
 | `workflows/*.md` | **When to chase.** One file per follow-up rule, with its own trigger, silence threshold, follow-up limit and tone. Add a file, get a new workflow. |
 
+### The Workflows tab
+
+The follow-up rules are also editable in the app — the **Workflows** tab lists each live rule with its trigger and cadence, and gives it three verbs:
+
+- **edit** — the raw markdown file, frontmatter and prose together. It isn't a form: the prose under the frontmatter is where the judgement lives, and a set of inputs couldn't hold it.
+- **disable / enable** — flips `enabled:` in place, leaving your comments and key order alone. The rule stops firing; the file and your tuning stay.
+- **create** — writes a new `workflows/<slug>.md` from the template and opens it for filling in.
+
+`README.md` and the committed `*.example.md` templates aren't listed: the sweep never runs them. Every change lands in `log.jsonl` like any other mutation.
+
 Claude can build the first three for you — *"mine my sent mail and write voice.md"*, *"build people.md from my threads"*. Every one of these ships a committed `.example.md` template; the real files are gitignored because they name real people, and workflows real Drive IDs. Copy a template, drop the `.example`, fill it in.
 
 Workflows are the one people tune most. `workflows/cold-outreach.md`, for instance, sets a 3-day silence threshold, caps at two nudges, insists the follow-up carry something new rather than "just bumping this", and can attach a Drive file (a pilot signup form, a deck) for the draft to offer. Change a number, change the behaviour — or set `enabled: false` in its frontmatter to switch a workflow off without deleting it.
