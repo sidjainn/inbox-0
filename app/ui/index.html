@@ -17,9 +17,17 @@
     --shadow-2:0 2px 4px rgba(60,45,25,.06), 0 12px 28px rgba(60,45,25,.10);
     --glow:rgba(179,52,29,.10);
     /* A newspaper is set in two voices, not three: a serif to read and a mono
-       for the technical furniture. Both ship with the OS, so nothing is fetched. */
-    --serif:ui-serif,"New York","Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
-    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+       for the technical furniture. Both ship with the OS, so nothing is fetched
+       and the page renders the same offline as on.
+
+       Ordered so each platform lands on its best *screen* face, not its first
+       match. macOS resolves ui-serif to New York; Windows has none of the Apple
+       faces, and Palatino Linotype — which it does have, and which used to win
+       here — sets too light at 14–16px to read comfortably, so Georgia goes
+       ahead of it. Cascadia Mono ships with Windows 11 and is the better of the
+       two Windows monos, so it precedes Consolas. */
+    --serif:ui-serif,"New York",Charter,"Iowan Old Style",Georgia,"Palatino Linotype",Palatino,serif;
+    --mono:ui-monospace,"SF Mono",Menlo,"Cascadia Mono",Consolas,monospace;
     /* One scale. Every rule below picks a step; none invents its own size. */
     --t-micro:10.5px; --t-mono:12px; --t-small:14px; --t-body:16.5px; --t-lead:21px;
     /* Tracking is a function of size: tight display, wide only when uppercase. */
@@ -49,6 +57,11 @@
   }
 
   *{box-sizing:border-box;margin:0}
+  /* Figures that sit in a column — thread dates, tab counts, card numbers, the
+     synced line — set on the tabular figures so digits share one width and the
+     column stops shivering as the values change. Prose keeps proportional
+     figures, which is what it wants. */
+  .date,.tally,.no,.when,.cnt,.thread-row .d,details.thr>summary .d{font-variant-numeric:tabular-nums}
   html{background:var(--paper)}
   body{
     font-family:var(--serif); font-size:var(--t-body); line-height:1.6; color:var(--ink);
