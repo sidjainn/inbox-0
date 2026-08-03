@@ -837,6 +837,7 @@ async function poll(force) {
   } catch { /* server restarting; retry next tick */ }
 }
 poll();
+loadWorkflows(); // one request at startup so the tab shows a count, not a placeholder
 setInterval(poll, 1500);
 setInterval(renderSynced, 30000); // keep the "last synced Xm ago" fresh between sweeps
 // ---------- theme: light / system / dark, remembered across reloads ----------
