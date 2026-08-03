@@ -153,9 +153,14 @@
     letter-spacing:-.01em;margin-bottom:7px;overflow-wrap:anywhere}
   /* who + what, one line, clipped: enough to recognise the thread, never enough
      to push the card's decision below the fold. Full text on the tooltip. */
-  .ctx{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-soft);
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:7px}
+  .ctx{display:flex;gap:8px;align-items:baseline;font-family:var(--mono);font-size:var(--t-mono);
+    color:var(--ink-soft);margin-bottom:7px}
+  .ctx .txt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .ctx .who{color:var(--ink)}
+  /* the thread itself is one click away from every card — #all, not #inbox, so
+     it still resolves after the card has been archived */
+  .open{flex:0 0 auto;color:var(--accent);text-decoration:none;border-bottom:1px solid transparent}
+  .open:hover{border-bottom-color:var(--accent)}
   .links{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:9px}
   .summary{font-size:var(--t-small);line-height:1.6;color:var(--ink-soft)}
 
@@ -419,6 +424,12 @@ function linkChip(url) {
   return `<a class="chip" href="${esc(url)}" target="_blank" rel="noopener">${esc(label)} <span class="arrow">open ↗</span></a>`;
 }
 
+// #all rather than #inbox: the card outlives the thread's inbox membership, and
+// an archived thread under #inbox opens to nothing.
+function gmailLink(threadId) {
+  return `https://mail.google.com/mail/u/0/#all/${threadId}`;
+}
+
 function attachIcon(mime) {
   if (/pdf/.test(mime)) return '📄';
   if (/calendar|ics/.test(mime)) return '📅';
@@ -469,11 +480,13 @@ function cardHtml(c, smtpReady) {
     threads = `<div class="threads">${c.threads.map(t => {
       const head = `<span class="d" title="${esc(whenTitle(t.date))}">${fmtDate(t.date)}</span><span class="s">${esc(t.from)} — ${esc(t.subject)}</span>`;
       const text = t.excerpt || t.snippet;
-      if (!text) return `<div class="thread-row"><span class="d" title="${esc(whenTitle(t.date))}">${fmtDate(t.date)}</span><span class="s">${esc(t.from)} — ${esc(t.subject)}</span></div>`;
+      // a thread with no excerpt has nothing to expand, so its only way through
+      // to the mail is this link
+      if (!text) return `<div class="thread-row"><span class="d" title="${esc(whenTitle(t.date))}">${fmtDate(t.date)}</span><span class="s">${esc(t.from)} — ${esc(t.subject)}</span><a class="open" href="${gmailLink(t.threadId)}" target="_blank" rel="noopener">gmail ↗</a></div>`;
       return `<details class="thr" data-thr="${t.threadId}"${openThreads.has(t.threadId) ? ' open' : ''}>
         <summary>${head}</summary>
         <div class="thr-body">${esc(text)}
-          <a class="more" href="https://mail.google.com/mail/u/0/#inbox/${t.threadId}" target="_blank" rel="noopener">read the full thing in gmail ↗</a>
+          <a class="more" href="${gmailLink(t.threadId)}" target="_blank" rel="noopener">read the full thing in gmail ↗</a>
         </div>
       </details>`;
     }).join('')}</div>`;
@@ -514,11 +527,14 @@ function cardHtml(c, smtpReady) {
     </div>
     ${leadText ? `<div class="lead">${esc(leadText)}</div>` : ''}
     ${leadLinks.length ? `<div class="links">${leadLinks.map(linkChip).join('')}</div>` : ''}
-    <div class="ctx" title="${esc(c.from)} — ${esc(c.subject)}"><span class="who">${esc(fromLabel(c.from))}</span> · ${esc(c.subject)}</div>
+    <div class="ctx">
+      <span class="txt" title="${esc(c.from)} — ${esc(c.subject)}"><span class="who">${esc(fromLabel(c.from))}</span> · ${esc(c.subject)}</span>
+      ${c.threadId ? `<a class="open" href="${gmailLink(c.threadId)}" target="_blank" rel="noopener" title="open this thread in gmail">gmail ↗</a>` : ''}
+    </div>
     <div class="summary">${esc(c.summary)}</div>
     ${c.instruction && c.instruction !== lead ? `<div class="asked"><b>you asked</b>${esc(c.instruction)}</div>` : ''}
     ${c.attachments?.length ? `<div class="attach">${c.attachments.map(a => `
-      <a class="chip" href="https://mail.google.com/mail/u/0/#inbox/${c.threadId}" target="_blank" rel="noopener">${attachIcon(a.mimeType)} ${esc(a.filename)} <span class="arrow">open in gmail ↗</span></a>`).join('')}</div>` : ''}
+      <a class="chip" href="${gmailLink(c.threadId)}" target="_blank" rel="noopener">${attachIcon(a.mimeType)} ${esc(a.filename)} <span class="arrow">open in gmail ↗</span></a>`).join('')}</div>` : ''}
     ${draft}
     ${threads}
     ${actions}
