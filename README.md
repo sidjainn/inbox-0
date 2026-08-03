@@ -150,6 +150,7 @@ The follow-up rules are also editable in the app — the **Workflows** tab lists
 - **edit** (✎) — frontmatter as a small form, prose rendered and edited as prose. No `---` or `##` to read past. Keys the form doesn't model — `resources`, and its Drive ids — are patched around and come through untouched; `</>` switches to the raw file mid-edit and back.
 - **the switch** — flips `enabled:` in place, leaving your comments and key order alone. The rule stops firing; the file and your tuning stay. Switched-off workflows sit under their own heading at the bottom of the tab.
 - **create** — writes a new `workflows/<slug>.md` from the template and opens it for filling in.
+- **delete** (🗑) — asks first, then moves the file to `workflows/.trash/`. Nothing is unlinked: these files are gitignored, so there's no history to recover one from. Put it back with `mv` if you change your mind.
 
 `README.md` and the committed `*.example.md` templates aren't listed: the sweep never runs them. Every change lands in `log.jsonl` like any other mutation.
 

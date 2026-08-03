@@ -31,7 +31,7 @@ resources:                   # optional; omit if none
 
 **Turning a workflow off:** set `enabled: false` and the sweep skips it (and notes it skipped it), leaving the file and your tuning intact. A missing `enabled` counts as on, so existing workflows keep firing. To remove one entirely, delete the file.
 
-The app's **Workflows** tab does all of this from the browser — list, edit, disable/enable, create, and rewrite from an instruction ("wait a week, not 3 days") — writing these same files. Deleting is deliberately not in the UI; that's still `rm`.
+The app's **Workflows** tab does all of this from the browser — list, edit, disable/enable, create, rewrite from an instruction ("wait a week, not 3 days"), and delete — writing these same files. Delete asks first and moves the file to `workflows/.trash/`; `mv` it back to undo, or `rm` it there to finish the job.
 
 Then, in prose: **what the draft must do**, **what it must never do**, and ideally one example line in your voice.
 
