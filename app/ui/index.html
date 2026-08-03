@@ -75,6 +75,11 @@
   .masthead-meta .date{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint)}
   .tally{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-soft)}
   .tally b{color:var(--accent)}
+  .masthead-meta .right{display:flex;align-items:baseline;gap:12px}
+  /* the sweep runs for minutes, so this button is smaller than a card action —
+     it starts work elsewhere rather than clearing the card in front of you */
+  #sweep-btn{padding:5px 11px}
+  #sweep-err{font-family:var(--mono);font-size:var(--t-mono);color:var(--accent);min-height:15px;margin-top:6px}
 
   /* Theme switch. Fixed, not absolute: as a body child it used to scroll off
      with the masthead, so the control vanished as soon as you reached the cards.
@@ -278,8 +283,12 @@
   <h1>Inbox Sweep</h1>
   <div class="masthead-meta">
     <span class="date" id="date"></span>
-    <span class="tally" id="tally"></span>
+    <span class="right">
+      <span class="tally" id="tally"></span>
+      <button id="sweep-btn">sync now</button>
+    </span>
   </div>
+  <div id="sweep-err"></div>
   <div class="smtp-note" id="smtp-note" hidden></div>
 </header>
 
@@ -354,6 +363,37 @@ function renderSynced() {
   if (!lastSweepAt) { el.textContent = 'no sweep yet — say "run a sweep" in chat'; return; }
   const abs = new Date(lastSweepAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
   el.textContent = `last synced ${ago(lastSweepAt)} · ${abs} · looks back 7 days`;
+}
+
+// The sweep runs server-side and takes minutes, so its state comes from
+// /api/state rather than from this click: the button still reads "sweeping…"
+// after a reload, and a failure that happened with the page closed still shows.
+function renderSweepRun(run) {
+  const btn = $('#sweep-btn');
+  const running = Boolean(run?.running);
+  btn.disabled = running;
+  btn.classList.toggle('working', running);
+  btn.textContent = running ? 'sweeping…' : 'sync now';
+  $('#sweep-err').textContent = run && !running && run.error ? '✕ ' + run.error : '';
+}
+
+async function sweep() {
+  const btn = $('#sweep-btn');
+  const err = $('#sweep-err');
+  btn.disabled = true;
+  btn.classList.add('working');
+  btn.textContent = 'sweeping…';
+  err.textContent = '';
+  const r = await fetch('/api/sweep', { method: 'POST' }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok) {
+    err.textContent = '✕ ' + (out.error || 'could not start the sweep');
+    btn.disabled = false;
+    btn.classList.remove('working');
+    btn.textContent = 'sync now';
+    return;
+  }
+  poll(true);
 }
 
 const STAMPS = { sent: 'sent', done: 'done', skipped: 'skipped', archive_queued: 'queued', archived: 'archived' };
@@ -464,6 +504,7 @@ function render(state) {
   const { cards, sweep, smtpReady } = state;
   lastSweepAt = sweep?.startedAt || null;
   renderSynced();
+  renderSweepRun(state.sweepRun);
 
   const todo = cards.filter(TABS[0].match).length;
   if (cards.length && todo === 0) $('#tally').innerHTML = `<b>✓ inbox swept — ${cards.length} handled</b>`;
@@ -560,6 +601,7 @@ async function compose() {
 
 document.addEventListener('click', (e) => {
   if (e.target.closest('#compose-btn')) return compose();
+  if (e.target.closest('#sweep-btn')) return sweep();
   const tab = e.target.closest('button[data-tab]');
   if (tab) { activeTab = tab.dataset.tab; if (lastState) render(lastState); return; }
   const btn = e.target.closest('button[data-act]');

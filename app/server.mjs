@@ -374,6 +374,62 @@ async function aiRewrite(card, instruction) {
   return d;
 }
 
+// ---------- Manual sweep: run the inbox-sweep skill headlessly ----------
+// The Sync button runs the same skill the 9am task runs, through the same
+// `claude` CLI login. The skill only reads Gmail and writes state files — it
+// never sends — so the allow-list below is deliberately narrow: no free Bash,
+// no Gmail writes. Email bodies are untrusted input, and this process is not
+// watched by a human, so a prompt injected into a thread must not be able to
+// reach anything beyond triage.
+const SWEEP_TOOLS = process.env.SWEEP_TOOLS || [
+  'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill', 'ToolSearch',
+  'Bash(node app/prune.mjs)',
+  'mcp__claude_ai_Gmail__search_threads', 'mcp__claude_ai_Gmail__get_thread',
+  'mcp__claude_ai_Google_Calendar__list_events', 'mcp__claude_ai_Google_Calendar__list_calendars',
+  'mcp__claude_ai_Google_Drive__search_files', 'mcp__claude_ai_Google_Drive__read_file_content',
+].join(',');
+
+const SWEEP_PROMPT =
+  'Run the inbox-sweep skill now: invoke the `inbox-sweep` skill and follow its procedure end to end. ' +
+  'This is an on-demand sweep triggered from the app, so a sweep may already have run today — ' +
+  're-read state/cards/ before writing, allocate ids from the current highest, and dedup by threadId. ' +
+  'Do not send email. Finish with the one-line summary the skill asks for.';
+
+// null until the first run; then the last run's outcome, so the UI can show
+// "sweeping…" across a page reload and report a failure that happened while
+// nobody was looking.
+let sweepRun = null;
+
+function startSweep() {
+  const child = spawn(CLAUDE_BIN, ['-p', '--allowedTools', SWEEP_TOOLS], {
+    cwd: ROOT,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    timeout: 20 * 60 * 1000, // a full sweep reads dozens of threads; minutes, not seconds
+  });
+  sweepRun = { running: true, startedAt: new Date().toISOString(), finishedAt: null, error: null };
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (c) => (out += c));
+  child.stderr.on('data', (c) => (err += c));
+  child.on('error', (e) => {
+    sweepRun = { running: false, startedAt: sweepRun.startedAt, finishedAt: new Date().toISOString(), error: String(e.message || e) };
+    appendLog({ actor: 'server', event: 'sweep failed', detail: String(e.message || e) });
+  });
+  child.on('close', (code) => {
+    if (!sweepRun?.running) return; // 'error' already settled this run
+    const detail = (err || out).replace(/\s+/g, ' ').trim().slice(-400);
+    const error = code === 0 ? null : `sweep exited ${code}: ${detail || 'no output'}`;
+    sweepRun = { running: false, startedAt: sweepRun.startedAt, finishedAt: new Date().toISOString(), error };
+    appendLog({
+      actor: 'claude:cli',
+      event: error ? 'sweep failed' : 'sweep finished',
+      detail: error || out.replace(/\s+/g, ' ').trim().slice(-400),
+    });
+  });
+  child.stdin.write(SWEEP_PROMPT);
+  child.stdin.end();
+}
+
 // ---------- New email: a card composed from a natural-language instruction ----------
 // Same headless CLI, but there is no thread to reply to. The recipient is
 // resolved out of context/people.md, so "ask aditya for the pilot numbers"
@@ -524,10 +580,18 @@ const server = http.createServer(async (req, res) => {
     const sweepPath = path.join(STATE, 'sweep.json');
     json(res, 200, {
       sweep: fs.existsSync(sweepPath) ? JSON.parse(fs.readFileSync(sweepPath, 'utf8')) : null,
+      sweepRun,
       cards: readCards(),
       smtpReady: Boolean(env.GMAIL_USER && env.GMAIL_APP_PASSWORD),
     });
     return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/sweep') {
+    if (sweepRun?.running) return json(res, 409, { error: 'a sweep is already running' });
+    appendLog({ actor: 'user:ui', event: 'sweep requested' });
+    startSweep();
+    return json(res, 202, { ok: true, sweepRun });
   }
 
   const actionMatch = url.pathname.match(/^\/api\/card\/(\d+)\/action$/);
