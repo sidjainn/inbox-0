@@ -78,8 +78,10 @@
 
   /* ---------- masthead ---------- */
   header{padding-bottom:20px;margin-bottom:6px;border-bottom:1px solid var(--line)}
-  /* an h3 for the outline; font-weight pinned so the UA's heading bold doesn't restyle it */
-  .kicker{font-family:var(--mono);font-size:var(--t-micro);font-weight:400;letter-spacing:var(--track-caps);text-transform:uppercase;color:var(--accent)}
+  /* an h3 for the outline; font-weight pinned so the UA's heading bold doesn't
+     restyle it. Set at the small step rather than micro — it's the page's
+     wordmark, and caps tracking at 10.5px read as a caption. */
+  .kicker{font-family:var(--mono);font-size:var(--t-small);font-weight:400;letter-spacing:var(--track-wide);text-transform:uppercase;color:var(--accent)}
   .masthead-meta{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px;margin-top:10px}
   .masthead-meta .date{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint)}
   /* the sweep runs for minutes, so this button is smaller than a card action —
@@ -315,7 +317,7 @@
   <button data-theme-set="dark" title="Dark" aria-pressed="false">☾</button>
 </div>
 <header>
-  <h3 class="kicker">email manager</h3>
+  <h3 class="kicker">AI Email Manager</h3>
   <div class="masthead-meta">
     <span class="date" id="date"></span>
     <button id="sweep-btn">sync now</button>
