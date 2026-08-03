@@ -1475,7 +1475,14 @@ const server = http.createServer(async (req, res) => {
   json(res, 404, { error: 'not found' });
 });
 
-server.listen(PORT, () => {
-  appendLog({ actor: 'server', event: 'server started', detail: `port ${PORT}` });
+// Loopback only. Every route here acts on the user's mail without asking for a
+// credential — Send puts mail on the wire, and the setup screen now posts a
+// Gmail app password — none of which has any business being reachable from the
+// rest of the network. HOST is there for anyone who was deliberately using this
+// from another device and wants that back.
+const HOST = process.env.HOST || '127.0.0.1';
+
+server.listen(PORT, HOST, () => {
+  appendLog({ actor: 'server', event: 'server started', detail: `${HOST}:${PORT}` });
   console.log(`inbox-sweep on http://localhost:${PORT}`);
 });
