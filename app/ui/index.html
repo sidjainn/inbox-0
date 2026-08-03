@@ -159,8 +159,11 @@
      Scoped to cards that carry a status at all — a workflow card has none, and
      was reserving a stamp lane for a stamp that never comes. */
   .card[data-status]:not([data-status="pending"]) .card-top{padding-right:100px}
+  /* a workflow's badge is its filename, which the user names — clamped so a
+     long one can't push the cadence and the controls onto a second line */
   .no{font-family:var(--mono);font-weight:600;font-size:var(--t-mono);letter-spacing:var(--track-wide);color:var(--ink-faint);
-    border:1px solid var(--line);border-radius:999px;padding:2px 9px}
+    border:1px solid var(--line);border-radius:999px;padding:2px 9px;
+    flex:0 1 auto;min-width:0;max-width:min(38%,240px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .tag{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;color:var(--accent)}
   .when{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint);margin-left:auto}
   /* What to do reads first and biggest. The subject used to hold this slot, but
