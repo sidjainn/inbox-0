@@ -276,17 +276,34 @@
     border:1px solid var(--line);border-radius:8px;padding:11px 13px;box-shadow:var(--shadow-1)}
   .wf-new input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
   .wf-new input::placeholder{color:var(--ink-faint)}
-  .card.off{opacity:.6}
-  .card.off::before{background:var(--ink-faint)}
-  .card.off:hover{opacity:1}
-  .stamp.off{color:var(--ink-faint)}
-  .wf-meta{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint);margin-top:8px}
-  /* the file itself, edited as the file — frontmatter and prose together, since
-     the prose is where the judgement lives and no form could hold it */
-  .wf-edit{width:100%;margin-top:14px;min-height:340px;resize:vertical;font-family:var(--mono);
-    font-size:var(--t-mono);line-height:1.6;color:var(--ink);background:var(--card-2);
-    border:1px solid var(--line);border-radius:9px;padding:13px 15px;white-space:pre}
-  .wf-edit:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  /* A disabled workflow is switched off, not faded out: dimming it made the
+     text unreadable and said the same thing the badge already says. The card
+     keeps full contrast; the spine goes grey, the background cools, and the
+     badge states it in words. */
+  .card.off{background:var(--paper-2);border-style:dashed}
+  .card.off::before{background:var(--ink-faint);opacity:1}
+  .card.off .card-top{padding-right:56px} /* keep the cadence out of the badge's lane */
+  .off-badge{position:absolute;top:16px;right:18px;font-family:var(--mono);font-weight:600;
+    font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;
+    padding:3px 9px;border-radius:999px;background:var(--ink-faint);color:var(--card)}
+  .wf-meta{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-soft);margin-top:8px}
+  .wf-meta b{color:var(--ink-faint);font-weight:400}
+  /* The file itself, edited as the file — frontmatter and prose together, since
+     the prose is where the judgement lives and no form could hold it. Given a
+     gutter and a ruled line so it reads as an editor rather than a markdown
+     dump: the numbers are what make a wall of text navigable, and they're how
+     you say "line 4" about a rule you're changing. */
+  .wf-editor{display:flex;margin-top:14px;border:1px solid var(--line);border-radius:9px;
+    background:var(--card-2);overflow:hidden;transition:border-color .18s,box-shadow .18s}
+  .wf-editor:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .wf-gutter{flex:0 0 auto;padding:13px 10px 13px 14px;text-align:right;user-select:none;
+    font-family:var(--mono);font-size:var(--t-mono);line-height:1.7;color:var(--ink-faint);
+    background:color-mix(in srgb, var(--ink) 4%, transparent);
+    border-right:1px solid var(--line);overflow:hidden;font-variant-numeric:tabular-nums}
+  .wf-edit{flex:1;min-width:0;min-height:360px;resize:vertical;font-family:var(--mono);
+    font-size:var(--t-mono);line-height:1.7;color:var(--ink);background:transparent;
+    border:0;padding:13px 15px;white-space:pre;overflow-x:auto;tab-size:2}
+  .wf-edit:focus{outline:none}
 
   footer{margin-top:52px;border-top:1px solid var(--line);padding-top:16px;
     font-family:var(--mono);font-size:var(--t-mono);line-height:1.95;color:var(--ink-faint)}
@@ -453,22 +470,37 @@ async function loadWorkflows() {
   if (activeTab === 'workflows') renderWorkflows(true); // fresh data always repaints, editor or not
 }
 
+// The heading is what the rule *does*, not what the file is called: the trigger
+// sentence says it in the user's own words, and the id is already on the badge.
+// "awaiting_reply" over "sid asked something of a vendor and it has gone quiet"
+// was a label above its own explanation.
+function workflowHeading(w) {
+  const t = (w.trigger || w.name.replace(/_/g, ' ')).trim();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+function gutterFor(text) {
+  return String(text).split('\n').map((_, i) => i + 1).join('<br>');
+}
+
 function workflowHtml(w) {
   const editing = editingWf === w.file;
   const cadence = [w.silenceDays && `fires after ${w.silenceDays}d quiet`, w.maxFollowups && `max ${w.maxFollowups}`]
     .filter(Boolean).join(' · ');
   return `
   <article class="card ${w.enabled ? '' : 'off'}">
-    ${w.enabled ? '' : '<div class="stamp off">off</div>'}
+    ${w.enabled ? '' : '<div class="off-badge">off</div>'}
     <div class="card-top">
-      <span class="no">${esc(w.file)}</span>
+      <span class="no" title="workflow id: ${esc(w.name)}">${esc(w.file)}</span>
       <span class="tag">workflow</span>
       <span class="when">${esc(cadence)}</span>
     </div>
-    <div class="lead">${esc(w.name)}</div>
-    ${w.trigger ? `<div class="summary">${esc(w.trigger)}</div>` : ''}
-    ${w.appliesTo ? `<div class="wf-meta">applies to: ${esc(w.appliesTo)}</div>` : ''}
-    ${editing ? `<textarea class="wf-edit" data-wf-text="${esc(w.file)}" spellcheck="false">${esc(w.text)}</textarea>` : `
+    <div class="lead">${esc(workflowHeading(w))}</div>
+    ${w.appliesTo ? `<div class="wf-meta"><b>applies to</b> ${esc(w.appliesTo)}</div>` : ''}
+    ${editing ? `<div class="wf-editor">
+      <div class="wf-gutter" data-wf-gutter="${esc(w.file)}">${gutterFor(w.text)}</div>
+      <textarea class="wf-edit" data-wf-text="${esc(w.file)}" spellcheck="false">${esc(w.text)}</textarea>
+    </div>` : `
     <div class="tweak">
       <input type="text" data-wf-tweak-input="${esc(w.file)}"
         placeholder='ai tweak — "wait a week, not 3 days" · "only for investors" · "one nudge, then stop"'>
@@ -489,10 +521,18 @@ function workflowHtml(w) {
 // Without it the call is a background repaint and yields to an open editor.
 function renderWorkflows(force) {
   if (editingWf && !force) return;
-  const list = workflows === null
-    ? '<div class="empty">loading…</div>'
-    : (workflows.length ? workflows.map(workflowHtml).join('')
-      : '<div class="empty">no workflows yet — name one above</div>');
+  let list;
+  if (workflows === null) list = '<div class="empty">loading…</div>';
+  else if (!workflows.length) list = '<div class="empty">no workflows yet — name one above</div>';
+  else {
+    // switched-off rules are still rules — they sit under their own heading
+    // rather than mixed into the live ones, so what is and isn't firing is
+    // answerable at a glance, and enabling one is where you'd look for it
+    const on = workflows.filter(w => w.enabled);
+    const off = workflows.filter(w => !w.enabled);
+    list = (on.length ? on.map(workflowHtml).join('') : '<div class="empty">every workflow is switched off</div>')
+      + (off.length ? `<div class="section-label">switched off — ${off.length} not firing</div>${off.map(workflowHtml).join('')}` : '');
+  }
   $('#main').innerHTML = `
     <div class="wf-new">
       <input type="text" id="wf-name" placeholder='new workflow — "unpaid invoice"'>
