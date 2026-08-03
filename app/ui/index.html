@@ -137,6 +137,12 @@
   .tab .cnt{font-size:var(--t-micro);letter-spacing:0;background:var(--line);color:var(--ink);border-radius:999px;
     padding:1px 7px;min-width:20px;text-align:center;transition:background .18s,color .18s}
   .tab.active .cnt{background:var(--accent);color:var(--accent-ink)}
+  /* the card filters are one set; workflows is a different surface, so it sits
+     apart at the far end rather than reading as a sixth status */
+  .tab[data-tab="workflows"]{margin-left:auto}
+  /* the theme switch is fixed against the same right edge and sits above this
+     bar; once a tab reaches that edge, the sticky bar slides under it */
+  @media (min-width:641px){ #tabs{padding-right:104px} }
 
   /* ---------- card ---------- */
   .card{position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px;
