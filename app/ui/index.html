@@ -144,9 +144,9 @@
   .tab .cnt{font-size:var(--t-micro);letter-spacing:0;background:var(--line);color:var(--ink);border-radius:999px;
     padding:1px 7px;min-width:20px;text-align:center;transition:background .18s,color .18s}
   .tab.active .cnt{background:var(--accent);color:var(--accent-ink)}
-  /* the card filters are one set; workflows is a different surface, so it sits
-     apart at the far end rather than reading as a sixth status */
-  .tab[data-tab="workflows"]{margin-left:auto}
+  /* the card filters are one set; setup and workflows are different surfaces, so
+     they sit apart at the far end rather than reading as more statuses */
+  .tab[data-tab="setup"]{margin-left:auto}
 
   /* ---------- card ---------- */
   .card{position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px;
@@ -281,6 +281,55 @@
   .stamp.sent{color:var(--ok)}
   .stamp.done,.stamp.skipped{color:var(--ink-faint)}
   .stamp.archive_queued,.stamp.archived{color:var(--warn)}
+
+  /* ---------- setup ---------- */
+  /* The one screen written for someone who has never seen the app and is deciding
+     whether to point it at their inbox. So: prose first, one card per step, and
+     every claim it makes about the setup is something it actually checked. */
+  .intro{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:24px 26px;margin-bottom:20px;box-shadow:var(--shadow-1)}
+  .intro h2{font-family:var(--serif);font-size:var(--t-lead);font-weight:600;letter-spacing:-.01em;line-height:1.3}
+  .intro p{font-size:var(--t-small);line-height:1.65;color:var(--ink-soft);margin-top:10px}
+  .intro p b{color:var(--ink);font-weight:600}
+  /* the spine carries the step's state, the same way a card's carries its status */
+  .card.step[data-state="ok"]::before{background:var(--ok)}
+  .card.step[data-state="busy"]::before{background:var(--warn)}
+  .card.step[data-state="opt"]::before{background:var(--ink-faint)}
+  .pill{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;
+    border:1px solid currentColor;border-radius:999px;padding:3px 9px;margin-left:auto}
+  .pill.ok{color:var(--ok)} .pill.todo{color:var(--accent)}
+  .pill.busy{color:var(--warn)} .pill.opt{color:var(--ink-faint)}
+  .why{font-size:var(--t-small);line-height:1.65;color:var(--ink-soft);margin-top:9px}
+  .why b{color:var(--ink);font-weight:600}
+  .why code{font-family:var(--mono);font-size:.9em;background:var(--card-2);padding:1px 5px;border-radius:4px;color:var(--ink)}
+  /* what was checked, one line each — a dot you can read across the column, then
+     the thing, then what it's for or what went wrong */
+  .checks{margin-top:14px;border-top:1px solid var(--line)}
+  .check{display:flex;gap:10px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line);
+    font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-soft)}
+  .check .dot{flex:0 0 8px;width:8px;height:8px;border-radius:50%;background:var(--ink-faint);align-self:center}
+  .check[data-ok="yes"] .dot{background:var(--ok)}
+  .check[data-ok="no"] .dot{background:var(--accent)}
+  .check[data-ok="wait"] .dot{background:var(--warn)}
+  .check .what{flex:0 0 132px;color:var(--ink)}
+  .check .said{flex:1;min-width:0;overflow-wrap:anywhere}
+  .check .need{color:var(--ink-faint)}
+  /* the steps the app can't do for you: numbered, because they're done elsewhere
+     and in order */
+  .guide{margin-top:13px;padding-left:20px;font-size:var(--t-small);line-height:1.7;color:var(--ink-soft)}
+  .guide li{margin:5px 0}
+  .guide b{color:var(--ink);font-weight:600}
+  .guide code{font-family:var(--mono);font-size:.9em;background:var(--card-2);padding:1px 5px;border-radius:4px;color:var(--ink)}
+  .step .actions{margin-top:15px;align-items:center}
+  /* the aside under a control: what it costs, what it needs, what it won't do */
+  .note{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint);margin-top:11px;line-height:1.6}
+  .note code{color:var(--ink)}
+  .step input[type="time"]{font-family:var(--mono);font-size:var(--t-small);color:var(--ink);background:var(--card);
+    border:1px solid var(--line);border-radius:8px;padding:8px 11px}
+  .step input[type="time"]:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .setup-foot{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:26px;padding-top:16px;
+    border-top:1px solid var(--line);font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint)}
+  .setup-foot .fill{flex:1}
 
   /* ---------- workflows ---------- */
   .wf-new{display:flex;gap:8px;margin-bottom:20px}
@@ -522,10 +571,227 @@ async function sweep() {
   poll(true);
 }
 
+// ---------- setup: what a new install still needs ----------
+// Its own poll, like workflows: this is not card state, and while a job runs the
+// screen has to keep changing with nothing being clicked.
+let setup = null;
+let lastSetupPayload = '';
+let setupOpened = false; // the screen has had its one chance to open itself
+let setupErr = '';
+
+async function loadSetup(force) {
+  const r = await fetch('/api/setup').catch(() => null);
+  if (!r || !r.ok) return;
+  const text = await r.text();
+  const first = !setup;
+  // repaint only on change, so a poll can't eat the time field mid-edit
+  if (!force && text === lastSetupPayload) return;
+  lastSetupPayload = text;
+  setup = JSON.parse(text);
+  // A new install opens here rather than on an empty To do list. Once only,
+  // never after the user has picked a tab for themselves, and never on an
+  // install that already has cards to show.
+  if (first && !setupOpened) {
+    setupOpened = true;
+    if (!setup.dismissed && setup.fresh && !setupReady()) activeTab = 'setup';
+  }
+  if (lastState) render(lastState);
+  else if (activeTab === 'setup') $('#main').innerHTML = setupHtml();
+}
+
+// The two steps without which nothing works at all. Sending, the routine and
+// workflows are real steps but the app is useful without them, so they don't
+// hold the screen open.
+function setupReady() {
+  return Boolean(setup && setup.connectors?.gmail === 'ok' && setup.voice?.ok);
+}
+
+function setupDone() {
+  if (!setup) return 0;
+  const c = setup.connectors || {};
+  return [
+    c.gmail === 'ok' && c.calendar === 'ok',
+    setup.voice?.ok,
+    setup.sending?.smtp === 'ok' && setup.sending?.imap === 'ok',
+    setup.schedule?.enabled,
+    setup.workflows?.count > 0,
+  ].filter(Boolean).length;
+}
+
+function pill(state) {
+  const label = { ok: 'done', busy: 'working', todo: 'needs you', opt: 'optional' }[state];
+  return `<span class="pill ${state}">${label}</span>`;
+}
+
+function stepHtml(n, title, state, body) {
+  return `
+  <article class="card step" data-state="${state}">
+    <div class="card-top">
+      <span class="no">Step ${n}</span>
+      <span class="tag">${esc(title)}</span>
+      ${pill(state)}
+    </div>
+    ${body}
+  </article>`;
+}
+
+function whenAgo(iso) {
+  return iso ? ago(iso) : '';
+}
+
+function connectionsStep() {
+  const c = setup.connectors || {};
+  const job = c.job;
+  const cli = setup.cli || {};
+  const checked = Boolean(c.checkedAt);
+  const state = job?.running ? 'busy' : (c.gmail === 'ok' && c.calendar === 'ok' ? 'ok' : 'todo');
+  const row = (what, value, need) => {
+    const ok = value === undefined || value === null ? 'wait' : (value === 'ok' ? 'yes' : 'no');
+    const said = value === 'ok' ? 'reachable' : (value || 'not checked yet');
+    return `<div class="check" data-ok="${ok}">
+      <span class="dot"></span><span class="what">${esc(what)}</span>
+      <span class="said">${esc(said)}${need ? ` <span class="need">· ${esc(need)}</span>` : ''}</span>
+    </div>`;
+  };
+  const missing = checked && (c.gmail !== 'ok' || c.calendar !== 'ok');
+  return stepHtml(1, 'connections', state, `
+    <div class="why">The sweep reads your mail and your calendar through <b>Claude's own connectors</b> — you approve those once inside Claude, and this app never sees a Google credential. The check below makes one real call to each, because a connector that lists as enabled can still refuse the call.</div>
+    <div class="checks">
+      <div class="check" data-ok="${cli.ok === null || cli.ok === undefined ? 'wait' : (cli.ok ? 'yes' : 'no')}">
+        <span class="dot"></span><span class="what">claude CLI</span>
+        <span class="said">${cli.ok ? esc(cli.version || 'installed') : (cli.ok === false ? esc(`not found at ${cli.path} — install Claude Code, or set CLAUDE_BIN`) : 'looking…')}
+          <span class="need">· drafts, rewrites, the daily routine</span></span>
+      </div>
+      ${row('Gmail', c.gmail, 'required — the inbox itself')}
+      ${row('Google Calendar', c.calendar, 'meeting slots in replies')}
+      ${row('Google Drive', c.drive, 'optional — files a workflow attaches')}
+    </div>
+    ${missing ? `<ol class="guide">
+      <li>Open Claude → <b>Settings → Connectors</b>.</li>
+      <li>Enable <b>Gmail</b> and <b>Google Calendar</b> for the account you want swept.</li>
+      <li>Run the check again — it takes about half a minute.</li>
+    </ol>` : ''}
+    <div class="actions">
+      <button class="${state === 'ok' ? '' : 'primary'} ${job?.running ? 'working' : ''}" data-setup-check
+        ${job?.running ? 'disabled' : ''}>${job?.running ? 'checking…' : (checked ? 'check again' : 'check connections')}</button>
+      ${c.checkedAt && !job?.running ? `<span class="note">checked ${esc(whenAgo(c.checkedAt))}</span>` : ''}
+    </div>
+    ${job?.error ? `<div class="err">✕ ${esc(job.error)}</div>` : ''}`);
+}
+
+function voiceStep() {
+  const v = setup.voice || {};
+  const job = v.job;
+  const state = job?.running ? 'busy' : (v.ok ? 'ok' : 'todo');
+  return stepHtml(2, 'your writing voice', state, `
+    <div class="why"><code>voice/voice.md</code> is a page of plain markdown describing <b>how you write email</b> — your greeting and sign-off, how long you go, how you open an ask, how you nudge someone who's gone quiet, which hours you keep clear. Every draft is written against it. It's read fresh on each sweep, so changing a line changes the next draft: no restart, no code.</div>
+    <div class="why">Claude writes the first version by reading 25–40 of your own sent emails and recording the <b>patterns, not the content</b> — no email bodies, names or addresses go into the file. Then it's yours to edit, and worth editing.</div>
+    ${v.ok ? `<div class="checks">
+      <div class="check" data-ok="yes"><span class="dot"></span><span class="what">voice/voice.md</span>
+        <span class="said">${(v.bytes / 1024).toFixed(1)} kB · written ${esc(whenAgo(v.updatedAt))}</span></div>
+    </div>` : ''}
+    <div class="actions">
+      <button class="${v.ok ? '' : 'primary'} ${job?.running ? 'working' : ''}" data-setup-voice
+        ${job?.running ? 'disabled' : ''}>${job?.running ? 'reading your sent mail…' : (v.ok ? 'write it again' : 'read my sent mail and write it')}</button>
+      <span class="note">${job?.running ? 'a couple of minutes — you can leave this page' : 'needs Gmail connected'}</span>
+    </div>
+    ${job?.error ? `<div class="err">✕ ${esc(job.error)}</div>` : ''}
+    ${!v.ok && job && !job.running && !job.error && job.said
+      ? `<div class="note">it ran but wrote nothing — claude said: <i>${esc(job.said)}</i></div>` : ''}
+    <div class="note">Claude can build the other two context files the same way — <code>context/me.md</code> (what you'd actually say) and <code>context/people.md</code> (who you're talking to). Ask in chat: <i>build people.md from my threads</i>.</div>`);
+}
+
+function sendingStep() {
+  const s = setup.sending || {};
+  const both = s.smtp === 'ok' && s.imap === 'ok';
+  const state = both ? 'ok' : (s.configured ? 'todo' : 'opt');
+  return stepHtml(3, 'sending & archiving', state, `
+    <div class="why">Claude's Gmail connector <b>cannot send mail</b> — that's deliberate, and it's why nothing leaves without your click. The app sends instead: one Gmail app password powers the <b>Send</b> button (SMTP) and <b>Archive</b> (IMAP). You create it and paste it in yourself — Claude never reads <code>.env</code>.</div>
+    <ol class="guide">
+      <li>Google Account → <b>Security</b> → 2-Step Verification → <b>App passwords</b>. Create one called <code>inbox-sweep</code> and copy the 16 characters.</li>
+      <li>Gmail → Settings → <b>Forwarding and POP/IMAP</b> → <b>Enable IMAP</b>. Archive needs it; Send works without.</li>
+      <li>In the project folder: <code>cp .env.example .env</code>, then put your address in <code>GMAIL_USER</code>, the app password in <code>GMAIL_APP_PASSWORD</code>, and your name in <code>GMAIL_FROM_NAME</code>.</li>
+      <li><b>Restart the server</b> — <code>.env</code> is read on each action, but restarting is the honest way to be sure — then verify below.</li>
+    </ol>
+    ${s.checkedAt ? `<div class="checks">
+      <div class="check" data-ok="${s.smtp === 'ok' ? 'yes' : 'no'}"><span class="dot"></span><span class="what">send · SMTP</span>
+        <span class="said">${esc(s.smtp)}${s.smtp === 'ok' ? ` <span class="need">· as ${esc(s.checkedUser || '')}</span>` : ''}</span></div>
+      <div class="check" data-ok="${s.imap === 'ok' ? 'yes' : 'no'}"><span class="dot"></span><span class="what">archive · IMAP</span>
+        <span class="said">${esc(s.imap)}</span></div>
+    </div>` : ''}
+    <div class="actions">
+      <button class="${both ? '' : 'primary'}" data-setup-send>${s.checkedAt ? 'verify again' : 'verify it works'}</button>
+      <span class="note">${s.configured ? `.env found${s.checkedAt ? ` · checked ${whenAgo(s.checkedAt)}` : ''}` : 'no .env yet'}</span>
+    </div>
+    <div class="note">Skippable. Without it Send is disabled and Archive queues instead — say <i>approve card N</i> or <i>apply archives</i> in chat and Claude does it through Gmail.</div>`);
+}
+
+function routineStep() {
+  const s = setup.schedule || {};
+  const state = s.enabled ? 'ok' : 'opt';
+  const next = s.nextRun ? new Date(s.nextRun).toLocaleString('en-IN',
+    { weekday: 'short', day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : '';
+  return stepHtml(4, 'the daily routine', state, `
+    <div class="why">A sweep every morning, so the cards are waiting before you open the page. Exactly what <b>Sync now</b> does — fetch the last 7 days, clear anything you handled in Gmail, triage what's left, draft the replies.</div>
+    <div class="actions">
+      <input type="time" id="setup-time" value="${esc(s.time || '09:00')}" aria-label="time of the daily sweep">
+      <button class="${s.enabled ? '' : 'primary'}" data-setup-schedule>${s.enabled ? 'change the time' : 'turn it on'}</button>
+      ${s.enabled ? '<button data-setup-schedule-off>turn it off</button>' : ''}
+    </div>
+    ${s.enabled ? `<div class="note">sweeping daily at ${esc(s.time)}${next ? ` · next run ${esc(next)}` : ''}${s.lastRun ? ` · last ran ${esc(whenAgo(s.lastRun))}` : ''}</div>` : ''}
+    <div class="note">It fires from this server, so it runs while the server is running — this is a local process, not a cloud service. Leave it up, or start it when you start your day.</div>`);
+}
+
+function workflowsStep() {
+  const n = setup.workflows?.count || 0;
+  return stepHtml(5, 'workflows', n ? 'ok' : 'opt', `
+    <div class="why"><b>Workflows are the follow-ups.</b> A sweep only sees what arrived; a workflow watches what <i>you</i> sent and raises a card when a thread goes quiet — "chase a cold outreach after 3 days of silence, at most twice, and make every nudge carry something new".</div>
+    <div class="why">Nothing to do here now: the sweep works without any. When you want one, the <b>Workflows</b> tab has four working templates, and can write one from a sentence.</div>
+    <div class="actions">
+      <button data-tab="workflows">open workflows</button>
+      ${n ? `<span class="note">${n} rule${n > 1 ? 's' : ''} · ${setup.workflows.enabled} firing</span>` : ''}
+    </div>`);
+}
+
+function setupHtml() {
+  if (!setup) return '<div class="empty">loading…</div>';
+  return `
+  <div class="intro">
+    <h2>An inbox that arrives already read.</h2>
+    <p>Every morning Claude reads the last seven days of your Gmail, throws out the newsletters, and writes <b>one card per thread that actually needs you</b> — what it's about, what to do about it, and, where a reply is warranted, a draft already written in your voice. You skim the cards, fix a draft by typing a sentence at it, and click Send.</p>
+    <p><b>Claude never sends anything.</b> Every irreversible action — sending, archiving, RSVPing — is your click. Every card, draft and revision is a plain file in this folder; nothing is hidden in a database.</p>
+    <p>Five steps. Claude does the ones it can — you only have to grant what it can't grant itself.</p>
+  </div>
+  ${setupErr ? `<div class="err">✕ ${esc(setupErr)}</div>` : ''}
+  ${connectionsStep()}
+  ${voiceStep()}
+  ${sendingStep()}
+  ${routineStep()}
+  ${workflowsStep()}
+  <div class="setup-foot">
+    <span class="fill">${setupDone()} of 5 done${setupReady() ? ' · the essentials are in place' : ''}</span>
+    ${setup.dismissed
+      ? '<span>this page stays in the Setup tab</span>'
+      : '<button data-setup-dismiss>don\'t open this for me again</button>'}
+  </div>`;
+}
+
+async function setupPost(pathname, body, btn) {
+  setupErr = '';
+  if (btn) { btn.disabled = true; btn.classList.add('working'); }
+  const r = await fetch(pathname, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
+  }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok) setupErr = out.error || 'that did not go through';
+  loadSetup(true);
+}
+
 // ---------- workflows: the follow-up rules, edited in place ----------
 // Not card state, so they live outside the /api/state poll and are fetched when
 // the tab is opened or after a change.
 let workflows = null;
+let wfExamples = []; // the committed templates, offered as starters
 let editingWf = null; // file open in the editor; a repaint while it's set would eat the typing
 let wfSource = null;  // that file shown as raw markdown instead of the form
 let wfErr = '';
@@ -1031,15 +1297,18 @@ function render(state) {
   renderSynced();
   renderSweepRun(state.sweepRun);
 
-  if (activeTab !== 'workflows' && !TABS.some(t => t.key === activeTab)) activeTab = 'todo';
+  if (!['workflows', 'setup'].includes(activeTab) && !TABS.some(t => t.key === activeTab)) activeTab = 'todo';
   $('#tabs').innerHTML = TABS.map(t => {
     const n = cards.filter(t.match).length;
     return `<button class="tab ${t.key === activeTab ? 'active' : ''}" data-tab="${t.key}">${t.label}<span class="cnt">${n}</span></button>`;
-  }).join('') + `<button class="tab ${activeTab === 'workflows' ? 'active' : ''}" data-tab="workflows">Workflows<span class="cnt">${workflows ? workflows.length : '·'}</span></button>`;
+  }).join('')
+    + `<button class="tab ${activeTab === 'setup' ? 'active' : ''}" data-tab="setup">Setup<span class="cnt">${setup ? `${setupDone()}/5` : '·'}</span></button>`
+    + `<button class="tab ${activeTab === 'workflows' ? 'active' : ''}" data-tab="workflows">Workflows<span class="cnt">${workflows ? workflows.length : '·'}</span></button>`;
 
-  // the workflows tab is the rules, not the mail: the compose box and the card
-  // list have nothing to say there
-  $('#compose').hidden = activeTab === 'workflows';
+  // setup and workflows are the app's own furniture, not the mail: the compose
+  // box and the card list have nothing to say on either
+  $('#compose').hidden = activeTab === 'workflows' || activeTab === 'setup';
+  if (activeTab === 'setup') { $('#main').innerHTML = setupHtml(); return; }
   if (activeTab === 'workflows') { renderWorkflows(); return; }
 
   const tab = TABS.find(t => t.key === activeTab);
@@ -1126,6 +1395,7 @@ document.addEventListener('click', (e) => {
   const tab = e.target.closest('button[data-tab]');
   if (tab) {
     activeTab = tab.dataset.tab;
+    setupOpened = true; // a tab they chose; the setup screen has lost its claim on the view
     editingWf = null;
     wfSource = null;
     wfNote = '';
@@ -1133,10 +1403,28 @@ document.addEventListener('click', (e) => {
     // refetch every time, not just the first: the files change under this cache
     // — a sweep, another window, an edit — and a stale list is a wrong list
     if (activeTab === 'workflows') loadWorkflows();
+    if (activeTab === 'setup') loadSetup(true);
     if (lastState) render(lastState);
     return;
   }
-  if (e.target.closest('#wf-create')) return createWorkflow();
+  const setupCheck = e.target.closest('button[data-setup-check]');
+  if (setupCheck) return setupPost('/api/setup/connectors', {}, setupCheck);
+  const setupVoice = e.target.closest('button[data-setup-voice]');
+  if (setupVoice) return setupPost('/api/setup/voice', {}, setupVoice);
+  const setupSend = e.target.closest('button[data-setup-send]');
+  if (setupSend) {
+    // two TLS round trips to Gmail — slow enough to need the spinner, and the
+    // repaint at the end drops it with the old DOM
+    setupSend.textContent = 'verifying…';
+    return setupPost('/api/setup/sending', {}, setupSend);
+  }
+  const setupSched = e.target.closest('button[data-setup-schedule]');
+  if (setupSched) return setupPost('/api/setup/schedule', { enabled: true, time: $('#setup-time')?.value }, setupSched);
+  const setupSchedOff = e.target.closest('button[data-setup-schedule-off]');
+  if (setupSchedOff) return setupPost('/api/setup/schedule', { enabled: false, time: $('#setup-time')?.value }, setupSchedOff);
+  const setupDismiss = e.target.closest('button[data-setup-dismiss]');
+  if (setupDismiss) return setupPost('/api/setup/dismiss', { dismissed: true }, setupDismiss);
+  if (e.target.closest('#wf-create')) return createFromInput();
   const wfEdit = e.target.closest('button[data-wf-edit]');
   if (wfEdit) { editingWf = wfEdit.dataset.wfEdit; wfSource = null; confirmDeleteWf = null; renderWorkflows(true); return; }
   const wfCancel = e.target.closest('button[data-wf-cancel]');
@@ -1227,6 +1515,9 @@ async function poll(force) {
     if (ae && (ae.isContentEditable || ae.matches?.('[data-tweak-input], input.recip, [data-wf-tweak-input], #wf-name, .wf-edit, [data-wf-field]'))) return;
     if (document.querySelector('.tweak.busy')) return;
   }
+  // the setup screen changes without anything being clicked — a job finishing, a
+  // connector check coming back — so follow it while it's open or working
+  if (activeTab === 'setup' || setup?.connectors?.job?.running || setup?.voice?.job?.running) loadSetup();
   try {
     const r = await fetch('/api/state');
     const text = await r.text();
@@ -1236,6 +1527,7 @@ async function poll(force) {
   } catch { /* server restarting; retry next tick */ }
 }
 poll();
+loadSetup(); // decides, once, whether a new install lands on the setup screen
 loadWorkflows(); // one request at startup so the tab shows a count, not a placeholder
 setInterval(poll, 1500);
 // ---------- theme: light / system / dark, remembered across reloads ----------
