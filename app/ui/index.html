@@ -17,14 +17,23 @@
     --shadow-2:0 2px 4px rgba(60,45,25,.06), 0 12px 28px rgba(60,45,25,.10);
     --glow:rgba(179,52,29,.10);
     /* A newspaper is set in two voices, not three: a serif to read and a mono
-       for the technical furniture. Both ship with the OS, so nothing is fetched. */
-    --serif:ui-serif,"New York","Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
-    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+       for the technical furniture. Both ship with the OS, so nothing is fetched
+       and the page renders the same offline as on.
+
+       Ordered so each platform lands on its best *screen* face, not its first
+       match. macOS resolves ui-serif to New York; Windows has none of the Apple
+       faces, and Palatino Linotype — which it does have, and which used to win
+       here — sets too light at 14–16px to read comfortably, so Georgia goes
+       ahead of it. Cascadia Mono ships with Windows 11 and is the better of the
+       two Windows monos, so it precedes Consolas. */
+    --serif:ui-serif,"New York",Charter,"Iowan Old Style",Georgia,"Palatino Linotype",Palatino,serif;
+    --mono:ui-monospace,"SF Mono",Menlo,"Cascadia Mono",Consolas,monospace;
     /* One scale. Every rule below picks a step; none invents its own size. */
     --t-micro:10.5px; --t-mono:12px; --t-small:14px; --t-body:16.5px; --t-lead:21px;
-    --t-display:clamp(44px,8.4vw,68px);
     /* Tracking is a function of size: tight display, wide only when uppercase. */
     --track-tight:-.022em; --track-caps:.16em; --track-wide:.08em;
+    /* height of the sticky wordmark bar — the tab bar parks directly under it */
+    --bar:42px;
   }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
     color-scheme: dark;
@@ -50,6 +59,11 @@
   }
 
   *{box-sizing:border-box;margin:0}
+  /* Figures that sit in a column — thread dates, tab counts, card numbers, the
+     synced line — set on the tabular figures so digits share one width and the
+     column stops shivering as the values change. Prose keeps proportional
+     figures, which is what it wants. */
+  .date,.no,.when,.cnt,.thread-row .d,details.thr>summary .d{font-variant-numeric:tabular-nums}
   html{background:var(--paper)}
   body{
     font-family:var(--serif); font-size:var(--t-body); line-height:1.6; color:var(--ink);
@@ -66,22 +80,30 @@
 
   /* ---------- masthead ---------- */
   header{padding-bottom:20px;margin-bottom:6px;border-bottom:1px solid var(--line)}
-  .kicker{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;color:var(--accent)}
-  h1{
-    font-family:var(--serif); font-size:var(--t-display); font-weight:800;
-    letter-spacing:var(--track-tight); line-height:.94; margin:8px 0 12px;
-  }
-  .masthead-meta{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px}
+  /* an h3 for the outline; font-weight pinned so the UA's heading bold doesn't
+     restyle it. Set at the small step rather than micro — it's the page's
+     wordmark, and caps tracking at 10.5px read as a caption. */
+  .kicker{font-family:var(--mono);font-size:var(--t-small);font-weight:400;letter-spacing:var(--track-wide);text-transform:uppercase;color:var(--accent)}
+  .masthead-meta{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px;margin-top:10px}
   .masthead-meta .date{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint)}
-  .tally{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-soft)}
-  .tally b{color:var(--accent)}
+  /* the sweep runs for minutes, so this button is smaller than a card action —
+     it starts work elsewhere rather than clearing the card in front of you */
+  #sweep-btn{padding:5px 11px}
+  #sweep-err{font-family:var(--mono);font-size:var(--t-mono);color:var(--accent);min-height:15px;margin-top:6px}
 
-  /* Theme switch. Fixed, not absolute: as a body child it used to scroll off
-     with the masthead, so the control vanished as soon as you reached the cards.
-     Sits above the sticky tab bar (z-index 20), and the right offset keeps it
-     tucked against the content column instead of the far window edge. */
-  .theme{position:fixed;top:16px;right:max(16px, calc(50vw - 420px + 16px));z-index:30;
-    display:flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:999px;
+  /* Theme switch. Rides the wordmark row: it was fixed against the right edge,
+     which put it on top of the sticky tab bar as soon as a tab reached that
+     edge. It's a set-once control, so scrolling away with the masthead costs
+     nothing and the tab bar gets its full width back. */
+  /* The wordmark row stays put; the synced line scrolls away with the rest of
+     the masthead. It's a body child, not a header child — sticky only holds
+     while its containing block is on screen, so inside <header> it would come
+     unstuck the moment the masthead cleared the top. */
+  .masthead-top{position:sticky;top:0;z-index:30;min-height:var(--bar);
+    display:flex;justify-content:space-between;align-items:center;gap:12px;
+    background:color-mix(in srgb, var(--paper) 88%, transparent);
+    backdrop-filter:blur(12px) saturate(1.1)}
+  .theme{display:flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:999px;
     background:color-mix(in srgb, var(--card) 90%, transparent);
     backdrop-filter:blur(10px) saturate(1.1);box-shadow:var(--shadow-1)}
   .theme button{
@@ -89,15 +111,15 @@
     font-size:var(--t-mono);color:var(--ink-faint);transition:background .18s,color .18s}
   .theme button:hover{color:var(--ink)}
   .theme button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
-  /* narrow screens: the tab bar fills that top-right corner, so move out of its way */
-  @media (max-width:640px){ .theme{top:auto;bottom:16px;right:16px} }
 
-  .smtp-note{font-family:var(--mono);font-size:var(--t-mono);line-height:1.65;border:1px solid var(--warn);
-    color:var(--warn);background:var(--warn-soft);padding:9px 13px;margin-top:18px;border-radius:7px}
-  .smtp-note.ok{border-color:transparent;color:var(--ok);background:var(--ok-soft)}
+  /* send state rides on the synced line — it's one more fact about the page's
+     readiness, not a banner worth its own block */
+  .date .send-ok{color:var(--ok)}
+  .date .send-off{color:var(--accent)}
 
   /* ---------- compose ---------- */
   #compose{display:flex;gap:8px;margin:18px 0 4px}
+  #compose[hidden]{display:none} /* display:flex would otherwise win over [hidden] */
   #compose input{
     flex:1;font-family:var(--serif);font-size:var(--t-small);color:var(--ink);background:var(--card);
     border:1px solid var(--line);border-radius:8px;padding:11px 13px;box-shadow:var(--shadow-1);
@@ -109,7 +131,7 @@
   #compose-err{font-family:var(--mono);font-size:var(--t-mono);color:var(--accent);min-height:15px}
 
   /* ---------- tabs ---------- */
-  #tabs{position:sticky;top:0;z-index:20;display:flex;gap:4px;flex-wrap:wrap;
+  #tabs{position:sticky;top:var(--bar);z-index:20;display:flex;gap:4px;flex-wrap:wrap;
     background:color-mix(in srgb, var(--paper) 88%, transparent);
     backdrop-filter:blur(12px) saturate(1.1);
     border-bottom:1px solid var(--line);padding:12px 0 10px;margin-bottom:22px}
@@ -122,6 +144,9 @@
   .tab .cnt{font-size:var(--t-micro);letter-spacing:0;background:var(--line);color:var(--ink);border-radius:999px;
     padding:1px 7px;min-width:20px;text-align:center;transition:background .18s,color .18s}
   .tab.active .cnt{background:var(--accent);color:var(--accent-ink)}
+  /* the card filters are one set; workflows is a different surface, so it sits
+     apart at the far end rather than reading as a sixth status */
+  .tab[data-tab="workflows"]{margin-left:auto}
 
   /* ---------- card ---------- */
   .card{position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px;
@@ -140,14 +165,33 @@
   /* the status stamp is absolute in the top-right corner; every non-pending card
      has one, so keep the right-aligned timestamp out of its lane (widest is
      "archived"). archive_queued is stamped too but isn't in the cleared set. */
-  .card:not([data-status="pending"]) .card-top{padding-right:100px}
+     Scoped to cards that carry a status at all — a workflow card has none, and
+     was reserving a stamp lane for a stamp that never comes. */
+  .card[data-status]:not([data-status="pending"]) .card-top{padding-right:100px}
+  /* a workflow's badge is its filename, which the user names — clamped so a
+     long one can't push the cadence and the controls onto a second line */
   .no{font-family:var(--mono);font-weight:600;font-size:var(--t-mono);letter-spacing:var(--track-wide);color:var(--ink-faint);
-    border:1px solid var(--line);border-radius:999px;padding:2px 9px}
+    border:1px solid var(--line);border-radius:999px;padding:2px 9px;
+    flex:0 1 auto;min-width:0;max-width:min(38%,240px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .tag{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;color:var(--accent)}
   .when{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint);margin-left:auto}
-  .from{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-soft);margin-bottom:4px;overflow-wrap:anywhere}
-  .subject{font-family:var(--serif);font-size:var(--t-lead);font-weight:600;line-height:1.25;letter-spacing:-.01em;margin-bottom:8px}
-  .summary{font-size:var(--t-body);line-height:1.62;color:var(--ink)}
+  /* What to do reads first and biggest. The subject used to hold this slot, but
+     a subject is what the sender chose to call it — half of them are marketing
+     copy — while this is the one line that decides whether the card needs you. */
+  .lead{font-family:var(--serif);font-size:var(--t-lead);font-weight:600;line-height:1.3;
+    letter-spacing:-.01em;margin-bottom:7px;overflow-wrap:anywhere}
+  /* who + what, one line, clipped: enough to recognise the thread, never enough
+     to push the card's decision below the fold. Full text on the tooltip. */
+  .ctx{display:flex;gap:8px;align-items:baseline;font-family:var(--mono);font-size:var(--t-mono);
+    color:var(--ink-soft);margin-bottom:7px}
+  .ctx .txt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ctx .who{color:var(--ink)}
+  /* the thread itself is one click away from every card — #all, not #inbox, so
+     it still resolves after the card has been archived */
+  .open{flex:0 0 auto;color:var(--accent);text-decoration:none;border-bottom:1px solid transparent}
+  .open:hover{border-bottom-color:var(--accent)}
+  .links{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:9px}
+  .summary{font-size:var(--t-small);line-height:1.6;color:var(--ink-soft)}
 
   .attach{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
   .chip{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-soft);border:1px solid var(--line);
@@ -156,10 +200,6 @@
   .chip:hover{border-color:var(--accent);color:var(--accent)}
   .chip .arrow{color:var(--accent)}
 
-  .proposal{margin-top:14px;padding:12px 15px;border-radius:9px;
-    border-left:3px solid var(--accent);background:var(--accent-soft);font-size:var(--t-small);line-height:1.55}
-  .proposal b{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;
-    color:var(--accent);display:block;margin-bottom:4px}
 
   /* the verbatim prompt behind a composed email */
   .asked{margin-top:10px;padding:9px 13px;border-left:2px solid var(--line);color:var(--ink-soft);
@@ -242,6 +282,96 @@
   .stamp.done,.stamp.skipped{color:var(--ink-faint)}
   .stamp.archive_queued,.stamp.archived{color:var(--warn)}
 
+  /* ---------- workflows ---------- */
+  .wf-new{display:flex;gap:8px;margin-bottom:20px}
+  .wf-new input{flex:1;font-family:var(--serif);font-size:var(--t-small);color:var(--ink);background:var(--card);
+    border:1px solid var(--line);border-radius:8px;padding:11px 13px;box-shadow:var(--shadow-1)}
+  .wf-new input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .wf-new input::placeholder{color:var(--ink-faint)}
+  /* A disabled workflow is switched off, not faded out: dimming it made the
+     text unreadable and said the same thing the badge already says. The card
+     keeps full contrast; the spine goes grey, the background cools, and the
+     badge states it in words. */
+  .card.off{background:var(--paper-2);border-style:dashed}
+  .card.off::before{background:var(--ink-faint);opacity:1}
+  .wf-meta{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-soft);margin-top:8px}
+  .wf-meta b{color:var(--ink-faint);font-weight:400}
+
+  /* Controls ride the card's top line: a switch that shows the state it sets,
+     and one icon for the only other verb. "disable"/"enable" spelled out made
+     the reader work out which one they were looking at. */
+  .wf-ctl{display:flex;align-items:center;gap:8px;margin-left:12px}
+  .icon-btn{all:unset;cursor:pointer;width:28px;height:24px;border-radius:7px;display:grid;place-items:center;
+    border:1px solid var(--line);color:var(--ink-soft);font-size:13px;transition:color .16s,border-color .16s}
+  .icon-btn:hover{color:var(--ink);border-color:var(--ink)}
+  .icon-btn.on{color:var(--accent);border-color:var(--accent)}
+  .switch{all:unset;cursor:pointer;width:34px;height:19px;border-radius:999px;background:var(--line);
+    position:relative;transition:background .18s}
+  .switch::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;
+    background:var(--card);box-shadow:var(--shadow-1);transition:transform .18s}
+  .switch[aria-checked="true"]{background:var(--ok)}
+  .switch[aria-checked="true"]::after{transform:translateX(15px)}
+
+  /* The file, edited as what it is: the mechanical half a small form, the
+     judgement half the formatted prose it becomes. Markdown syntax is an
+     implementation detail of the storage, not something to read past. */
+  .wf-fields{display:grid;grid-template-columns:auto 1fr;gap:9px 12px;align-items:start;margin-top:16px}
+  .wf-fields label{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);
+    text-transform:uppercase;color:var(--ink-faint);padding-top:10px;white-space:nowrap}
+  .wf-fields input,.wf-fields textarea{width:100%;font-family:var(--serif);font-size:var(--t-small);
+    color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:8px 11px;
+    transition:border-color .18s,box-shadow .18s}
+  .wf-fields textarea{resize:vertical;min-height:58px;line-height:1.55}
+  .wf-fields input:focus,.wf-fields textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .wf-pair{display:flex;gap:10px;align-items:center}
+  .wf-pair input{width:72px;text-align:center}
+  .wf-pair span{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint)}
+  .wf-kept{grid-column:2;font-family:var(--mono);font-size:var(--t-micro);color:var(--ink-faint)}
+  .wf-note{font-family:var(--mono);font-size:var(--t-mono);color:var(--warn);margin-bottom:14px}
+  /* Confirming in the card, not in a browser dialog: the thing being deleted
+     stays on screen while you decide, which is the whole point of asking. */
+  .wf-confirm{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;padding:12px 15px;
+    border-radius:9px;border-left:3px solid var(--accent);background:var(--accent-soft);
+    font-size:var(--t-small);line-height:1.5}
+  .wf-confirm .fill{flex:1;min-width:200px}
+  .wf-confirm button{padding:7px 13px}
+  .icon-btn.danger:hover{color:var(--accent);border-color:var(--accent)}
+
+  .wf-body{margin-top:14px;border:1px solid var(--line);border-radius:9px;background:var(--card-2);
+    padding:16px 19px;font-size:var(--t-small);line-height:1.65;outline:none;
+    transition:border-color .18s,box-shadow .18s}
+  .wf-body:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .wf-body h1{font-family:var(--serif);font-size:var(--t-lead);font-weight:600;letter-spacing:-.01em;margin:2px 0 10px}
+  .wf-body h2{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;
+    color:var(--accent);margin:18px 0 7px}
+  .wf-body h3{font-family:var(--serif);font-size:var(--t-body);font-weight:600;margin:14px 0 6px}
+  .wf-body p{margin:8px 0}
+  .wf-body ul{margin:8px 0;padding-left:20px}
+  .wf-body li{margin:4px 0}
+  .wf-body blockquote{margin:10px 0;padding-left:13px;border-left:2px solid var(--accent);
+    color:var(--ink-soft);font-style:italic}
+  .wf-body table{border-collapse:collapse;width:100%;margin:10px 0}
+  .wf-body th,.wf-body td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+  .wf-body th{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);
+    text-transform:uppercase;color:var(--ink-faint);font-weight:400}
+  .wf-body code{font-family:var(--mono);font-size:.92em;background:var(--card);padding:1px 5px;border-radius:4px}
+  /* The file itself, edited as the file — frontmatter and prose together, since
+     the prose is where the judgement lives and no form could hold it. Given a
+     gutter and a ruled line so it reads as an editor rather than a markdown
+     dump: the numbers are what make a wall of text navigable, and they're how
+     you say "line 4" about a rule you're changing. */
+  .wf-editor{display:flex;margin-top:14px;border:1px solid var(--line);border-radius:9px;
+    background:var(--card-2);overflow:hidden;transition:border-color .18s,box-shadow .18s}
+  .wf-editor:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .wf-gutter{flex:0 0 auto;padding:13px 10px 13px 14px;text-align:right;user-select:none;
+    font-family:var(--mono);font-size:var(--t-mono);line-height:1.7;color:var(--ink-faint);
+    background:color-mix(in srgb, var(--ink) 4%, transparent);
+    border-right:1px solid var(--line);overflow:hidden;font-variant-numeric:tabular-nums}
+  .wf-edit{flex:1;min-width:0;min-height:360px;resize:vertical;font-family:var(--mono);
+    font-size:var(--t-mono);line-height:1.7;color:var(--ink);background:transparent;
+    border:0;padding:13px 15px;white-space:pre;overflow-x:auto;tab-size:2}
+  .wf-edit:focus{outline:none}
+
   footer{margin-top:52px;border-top:1px solid var(--line);padding-top:16px;
     font-family:var(--mono);font-size:var(--t-mono);line-height:1.95;color:var(--ink-faint)}
   footer code{color:var(--accent)}
@@ -268,19 +398,20 @@
 </style>
 </head>
 <body>
-<div class="theme" role="group" aria-label="Colour theme">
-  <button data-theme-set="light" title="Light" aria-pressed="false">☀</button>
-  <button data-theme-set="system" title="Match system" aria-pressed="true">◐</button>
-  <button data-theme-set="dark" title="Dark" aria-pressed="false">☾</button>
+<div class="masthead-top">
+  <h3 class="kicker">AI Email Manager</h3>
+  <div class="theme" role="group" aria-label="Colour theme">
+    <button data-theme-set="light" title="Light" aria-pressed="false">☀</button>
+    <button data-theme-set="system" title="Match system" aria-pressed="true">◐</button>
+    <button data-theme-set="dark" title="Dark" aria-pressed="false">☾</button>
+  </div>
 </div>
 <header>
-  <div class="kicker">claude native · inbox triage</div>
-  <h1>Inbox Sweep</h1>
   <div class="masthead-meta">
     <span class="date" id="date"></span>
-    <span class="tally" id="tally"></span>
+    <button id="sweep-btn">sync now</button>
   </div>
-  <div class="smtp-note" id="smtp-note" hidden></div>
+  <div id="sweep-err"></div>
 </header>
 
 <div id="compose">
@@ -326,6 +457,7 @@ function fmtDate(iso) {
 }
 
 let lastSweepAt = null;
+let smtpReady = false; // renderSynced runs on its own timer too, so it needs this outside render()
 
 function ago(iso) {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
@@ -351,12 +483,434 @@ function whenTitle(iso) {
 
 function renderSynced() {
   const el = $('#date');
-  if (!lastSweepAt) { el.textContent = 'no sweep yet — say "run a sweep" in chat'; return; }
+  const send = smtpReady
+    ? '<span class="send-ok">send enabled</span>'
+    : '<span class="send-off" title="create a gmail app password and fill .env (see .env.example) — or say &quot;approve card N&quot; in chat for a gmail draft">send disabled</span>';
+  if (!lastSweepAt) { el.innerHTML = `no sweep yet — hit sync now · ${send}`; return; }
   const abs = new Date(lastSweepAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
-  el.textContent = `last synced ${ago(lastSweepAt)} · ${abs} · looks back 7 days`;
+  el.innerHTML = `last synced ${esc(abs)} · looks back 7 days · ${send}`;
+}
+
+// The sweep runs server-side and takes minutes, so its state comes from
+// /api/state rather than from this click: the button still reads "sweeping…"
+// after a reload, and a failure that happened with the page closed still shows.
+function renderSweepRun(run) {
+  const btn = $('#sweep-btn');
+  const running = Boolean(run?.running);
+  btn.disabled = running;
+  btn.classList.toggle('working', running);
+  btn.textContent = running ? 'sweeping…' : 'sync now';
+  $('#sweep-err').textContent = run && !running && run.error ? '✕ ' + run.error : '';
+}
+
+async function sweep() {
+  const btn = $('#sweep-btn');
+  const err = $('#sweep-err');
+  btn.disabled = true;
+  btn.classList.add('working');
+  btn.textContent = 'sweeping…';
+  err.textContent = '';
+  const r = await fetch('/api/sweep', { method: 'POST' }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok) {
+    err.textContent = '✕ ' + (out.error || 'could not start the sweep');
+    btn.disabled = false;
+    btn.classList.remove('working');
+    btn.textContent = 'sync now';
+    return;
+  }
+  poll(true);
+}
+
+// ---------- workflows: the follow-up rules, edited in place ----------
+// Not card state, so they live outside the /api/state poll and are fetched when
+// the tab is opened or after a change.
+let workflows = null;
+let editingWf = null; // file open in the editor; a repaint while it's set would eat the typing
+let wfSource = null;  // that file shown as raw markdown instead of the form
+let wfErr = '';
+let wfNote = ''; // something the app did differently from what was asked, said out loud
+let confirmDeleteWf = null; // file whose delete is waiting on a second click
+
+async function loadWorkflows() {
+  const r = await fetch('/api/workflows').catch(() => null);
+  const out = r && r.ok ? await r.json().catch(() => null) : null;
+  // A request that didn't come back means "unknown", not "none". This used to
+  // fall through to [], so a restarting server — or any blip during a save —
+  // emptied the tab and left it empty, with nothing scheduled to fill it again.
+  if (out && Array.isArray(out.workflows)) {
+    workflows = out.workflows;
+  } else {
+    wfErr = 'could not reach the server — this is the last list it gave';
+    if (workflows === null) workflows = [];
+  }
+  if (lastState) render(lastState); // refreshes the tab count
+  if (activeTab === 'workflows') renderWorkflows(true); // fresh data always repaints, editor or not
+}
+
+// The heading is what the rule *does*, not what the file is called: the trigger
+// sentence says it in the user's own words, and the id is already on the badge.
+// "awaiting_reply" over "sid asked something of a vendor and it has gone quiet"
+// was a label above its own explanation.
+function workflowHeading(w) {
+  const t = (w.trigger || w.name.replace(/_/g, ' ')).trim();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+function gutterFor(text) {
+  return String(text).split('\n').map((_, i) => i + 1).join('<br>');
+}
+
+// ---------- the file, as fields and prose ----------
+// A workflow is stored as markdown because the sweep reads it and the user may
+// want to diff it. Neither is a reason to make them read `##` and `---` to
+// change a rule, so the frontmatter becomes a form and the prose is edited as
+// the prose it renders to. The markdown subset here is exactly what these files
+// use — headings, bullets, quotes, tables, bold, inline code — and `source`
+// stays one click away for anything this doesn't round-trip cleanly.
+
+const FM_FIELDS = ['trigger', 'applies_to', 'silence_days', 'max_followups'];
+
+function splitFile(text) {
+  const m = String(text).match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
+  return m ? { fm: m[1], body: m[2] } : { fm: '', body: String(text) };
+}
+
+// long or punctuation-bearing values ride a folded block — always valid YAML,
+// and it's the shape these files were already written in
+function fmEmit(key, value) {
+  const v = String(value).replace(/\s+/g, ' ').trim();
+  return (v.length > 68 || /[:#]/.test(v)) ? [`${key}: >`, '  ' + v] : [`${key}: ${v}`];
+}
+
+// patch the key in place rather than regenerate the block: `resources`, comments
+// and key order are the user's, and a save shouldn't rewrite what wasn't edited
+function fmSet(fm, key, value) {
+  const lines = fm.split('\n');
+  const out = [];
+  let i = 0;
+  let found = false;
+  while (i < lines.length) {
+    const m = lines[i].match(/^([a-z_]+):\s*(.*)$/);
+    if (m && m[1] === key) {
+      found = true;
+      const folded = m[2] === '>' || m[2] === '|';
+      i += 1;
+      if (folded) while (i < lines.length && /^\s+\S/.test(lines[i])) i += 1;
+      out.push(...fmEmit(key, value));
+      continue;
+    }
+    out.push(lines[i]);
+    i += 1;
+  }
+  if (!found) out.push(...fmEmit(key, value));
+  return out.join('\n');
+}
+
+function fmKeys(fm) {
+  return fm.split('\n').map(l => (l.match(/^([a-z_]+):/) || [])[1]).filter(Boolean);
+}
+
+function mdInline(s) {
+  return esc(s)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+}
+
+function mdToHtml(md) {
+  const lines = String(md).replace(/\r/g, '').split('\n');
+  const out = [];
+  let i = 0;
+  const cells = (row) => row.replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+  while (i < lines.length) {
+    const l = lines[i];
+    if (!l.trim()) { i += 1; continue; }
+    const h = l.match(/^(#{1,3})\s+(.*)$/);
+    if (h) { out.push(`<h${h[1].length}>${mdInline(h[2])}</h${h[1].length}>`); i += 1; continue; }
+    if (/^[-*]\s+/.test(l)) {
+      const items = [];
+      while (i < lines.length && /^[-*]\s+/.test(lines[i])) { items.push(`<li>${mdInline(lines[i].replace(/^[-*]\s+/, ''))}</li>`); i += 1; }
+      out.push(`<ul>${items.join('')}</ul>`);
+      continue;
+    }
+    if (/^>\s?/.test(l)) {
+      const q = [];
+      while (i < lines.length && /^>\s?/.test(lines[i])) { q.push(mdInline(lines[i].replace(/^>\s?/, ''))); i += 1; }
+      out.push(`<blockquote>${q.join('<br>')}</blockquote>`);
+      continue;
+    }
+    if (/^\|/.test(l)) {
+      const rows = [];
+      while (i < lines.length && /^\|/.test(lines[i])) { rows.push(lines[i]); i += 1; }
+      const head = cells(rows[0]);
+      const body = rows.slice(/^\|[\s:|-]+\|?$/.test(rows[1] || '') ? 2 : 1).map(cells);
+      out.push(`<table><thead><tr>${head.map(c => `<th>${mdInline(c)}</th>`).join('')}</tr></thead>`
+        + `<tbody>${body.map(r => `<tr>${r.map(c => `<td>${mdInline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+      continue;
+    }
+    const para = [];
+    while (i < lines.length && lines[i].trim() && !/^([-*>#|])/.test(lines[i])) { para.push(lines[i]); i += 1; }
+    out.push(`<p>${mdInline(para.join(' '))}</p>`);
+  }
+  return out.join('');
+}
+
+function inlineToMd(node) {
+  let s = '';
+  node.childNodes.forEach((n) => {
+    if (n.nodeType === 3) s += n.nodeValue;
+    else if (n.nodeName === 'BR') s += '\n';
+    else if (n.nodeName === 'CODE') s += '`' + n.textContent + '`';
+    else if (n.nodeName === 'STRONG' || n.nodeName === 'B') s += '**' + inlineToMd(n) + '**';
+    else if (n.nodeName === 'EM' || n.nodeName === 'I') s += '*' + inlineToMd(n) + '*';
+    else s += inlineToMd(n);
+  });
+  return s;
+}
+
+function htmlToMd(root) {
+  // {md, kind} — spacing follows how these files are written: the title takes a
+  // blank line, and a section heading sits tight against whatever it introduces
+  const blocks = [];
+  const push = (md, kind) => { if (md.trim()) blocks.push({ md, kind }); };
+  root.childNodes.forEach((n) => {
+    if (n.nodeType === 3) { push(n.nodeValue.trim()); return; }
+    if (n.nodeType !== 1) return;
+    switch (n.nodeName) {
+      case 'H1': push('# ' + inlineToMd(n).trim(), 'title'); break;
+      case 'H2': push('## ' + inlineToMd(n).trim(), 'heading'); break;
+      case 'H3': push('### ' + inlineToMd(n).trim(), 'heading'); break;
+      case 'UL': case 'OL':
+        push([...n.children].map(li => '- ' + inlineToMd(li).trim()).join('\n'), 'list');
+        break;
+      case 'BLOCKQUOTE':
+        push(inlineToMd(n).split('\n').map(l => '> ' + l.trim()).join('\n'));
+        break;
+      case 'TABLE': {
+        const rows = [...n.querySelectorAll('tr')].map(tr => [...tr.children].map(c => inlineToMd(c).trim()));
+        if (!rows.length) break;
+        push([
+          '| ' + rows[0].join(' | ') + ' |',
+          '|' + rows[0].map(() => '---').join('|') + '|',
+          ...rows.slice(1).map(r => '| ' + r.join(' | ') + ' |'),
+        ].join('\n'), 'table');
+        break;
+      }
+      case 'BR': break;
+      default: push(inlineToMd(n).trim());
+    }
+  });
+  return blocks
+    .map((b, i) => {
+      if (i === blocks.length - 1) return b.md;
+      return b.md + (b.kind === 'heading' ? '\n' : '\n\n');
+    })
+    .join('')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim() + '\n';
+}
+
+function workflowEditor(w) {
+  const { fm, body } = splitFile(w.text);
+  if (wfSource === w.file) {
+    return `<div class="wf-editor">
+      <div class="wf-gutter" data-wf-gutter="${esc(w.file)}">${gutterFor(w.text)}</div>
+      <textarea class="wf-edit" data-wf-text="${esc(w.file)}" spellcheck="false">${esc(w.text)}</textarea>
+    </div>`;
+  }
+  // keys this form doesn't model — `resources` above all — are carried through
+  // the save untouched, and said out loud so that isn't invisible
+  const kept = fmKeys(fm).filter(k => !FM_FIELDS.includes(k) && k !== 'name' && k !== 'enabled');
+  return `
+    <div class="wf-fields">
+      <label>fires when</label>
+      <input type="text" data-wf-field="trigger" data-card="${esc(w.file)}" value="${esc(w.trigger)}">
+      <label>applies to</label>
+      <textarea data-wf-field="applies_to" data-card="${esc(w.file)}">${esc(w.appliesTo)}</textarea>
+      <label>quiet for</label>
+      <div class="wf-pair">
+        <input type="number" min="0" data-wf-field="silence_days" data-card="${esc(w.file)}" value="${esc(w.silenceDays)}">
+        <span>days · then at most</span>
+        <input type="number" min="0" data-wf-field="max_followups" data-card="${esc(w.file)}" value="${esc(w.maxFollowups)}">
+        <span>follow-ups</span>
+      </div>
+      ${kept.length ? `<div class="wf-kept">kept as written: ${esc(kept.join(', '))}</div>` : ''}
+    </div>
+    <div class="wf-body" contenteditable="true" data-wf-body="${esc(w.file)}">${mdToHtml(body)}</div>`;
+}
+
+function workflowHtml(w) {
+  const editing = editingWf === w.file;
+  const cadence = [w.silenceDays && `fires after ${w.silenceDays}d quiet`, w.maxFollowups && `max ${w.maxFollowups}`]
+    .filter(Boolean).join(' · ');
+  return `
+  <article class="card ${w.enabled ? '' : 'off'}">
+    <div class="card-top">
+      <span class="no" title="workflow id: ${esc(w.name)}">${esc(w.file)}</span>
+      <span class="tag">workflow</span>
+      <span class="when">${esc(cadence)}</span>
+      <span class="wf-ctl">
+        ${editing ? `<button class="icon-btn ${wfSource === w.file ? 'on' : ''}" data-wf-source="${esc(w.file)}"
+            title="${wfSource === w.file ? 'back to the form' : 'edit the raw file'}" aria-label="toggle source">&lt;/&gt;</button>` : ''}
+        <button class="icon-btn" data-wf-${editing ? 'cancel' : 'edit'}="${esc(w.file)}"
+          title="${editing ? 'discard changes' : 'edit'}" aria-label="${editing ? 'cancel' : 'edit'}">${editing ? '✕' : '✎'}</button>
+        ${editing ? '' : `<button class="icon-btn danger" data-wf-delete="${esc(w.file)}"
+          title="delete this workflow" aria-label="delete">🗑</button>`}
+        <button class="switch" role="switch" aria-checked="${w.enabled}" data-wf-toggle="${esc(w.file)}"
+          data-enabled="${w.enabled}" title="${w.enabled ? 'firing — click to switch off' : 'switched off — click to switch on'}"
+          aria-label="${w.enabled ? 'switch off' : 'switch on'}"></button>
+      </span>
+    </div>
+    <div class="lead">${esc(workflowHeading(w))}</div>
+    ${editing ? '' : (w.appliesTo ? `<div class="wf-meta"><b>applies to</b> ${esc(w.appliesTo)}</div>` : '')}
+    ${confirmDeleteWf === w.file ? `
+    <div class="wf-confirm">
+      <span class="fill">delete <b>${esc(w.file)}</b>? it stops firing and moves to <code>workflows/.trash</code>, where you can put it back or remove it for good.</span>
+      <button class="primary" data-wf-delete-yes="${esc(w.file)}">delete</button>
+      <button data-wf-delete-no="1">keep it</button>
+    </div>` : ''}
+    ${editing ? workflowEditor(w) : `
+    <div class="tweak">
+      <input type="text" data-wf-tweak-input="${esc(w.file)}"
+        placeholder='ai tweak — "wait a week, not 3 days" · "only for investors" · "one nudge, then stop"'>
+      <button data-wf-tweak="${esc(w.file)}">rewrite</button>
+    </div>`}
+    ${editing ? `<div class="actions"><button class="primary" data-wf-save="${esc(w.file)}">save</button></div>` : ''}
+    <div class="err" data-wf-err="${esc(w.file)}"></div>
+  </article>`;
+}
+
+// force: this repaint is the point (a save, a fresh fetch, opening the editor).
+// Without it the call is a background repaint and yields to an open editor.
+function renderWorkflows(force) {
+  if (editingWf && !force) return;
+  let list;
+  if (workflows === null) list = '<div class="empty">loading…</div>';
+  else if (!workflows.length) list = '<div class="empty">no workflows yet — name one above</div>';
+  else {
+    // switched-off rules are still rules — they sit under their own heading
+    // rather than mixed into the live ones, so what is and isn't firing is
+    // answerable at a glance, and enabling one is where you'd look for it
+    const on = workflows.filter(w => w.enabled);
+    const off = workflows.filter(w => !w.enabled);
+    list = (on.length ? on.map(workflowHtml).join('') : '<div class="empty">every workflow is switched off</div>')
+      + (off.length ? `<div class="section-label">switched off — ${off.length} not firing</div>${off.map(workflowHtml).join('')}` : '');
+  }
+  $('#main').innerHTML = `
+    <div class="wf-new">
+      <input type="text" id="wf-name" placeholder='new workflow — "unpaid invoice"'>
+      <button id="wf-create">create</button>
+    </div>
+    ${wfErr ? `<div class="err">✕ ${esc(wfErr)}</div>` : ''}
+    ${wfNote ? `<div class="wf-note">· ${esc(wfNote)}</div>` : ''}
+    ${list}`;
+}
+
+// the file the editor currently describes, whichever view is open
+function composeWorkflow(file) {
+  const raw = document.querySelector(`[data-wf-text="${file}"]`);
+  if (raw) return raw.value;
+  const w = workflows.find(x => x.file === file);
+  let { fm } = splitFile(w.text);
+  document.querySelectorAll(`[data-wf-field][data-card="${file}"]`).forEach((el) => {
+    fm = fmSet(fm, el.dataset.wfField, el.value);
+  });
+  const body = htmlToMd(document.querySelector(`[data-wf-body="${file}"]`));
+  return `---\n${fm}\n---\n\n${body}`;
+}
+
+async function saveWorkflow(file, body) {
+  wfErr = '';
+  wfNote = '';
+  const r = await fetch(`/api/workflow/${encodeURIComponent(file)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok) wfErr = out.error || 'save failed';
+  editingWf = null;
+  wfSource = null;
+  loadWorkflows();
+}
+
+// the draft rewrite box, pointed at a rule instead of an email: the whole file
+// comes back rewritten, so the frontmatter and the prose move together
+async function tweakWorkflow(file) {
+  const input = document.querySelector(`[data-wf-tweak-input="${file}"]`);
+  const row = input?.closest('.tweak');
+  const btn = row?.querySelector('button');
+  const instruction = input?.value.trim();
+  if (!instruction) return;
+  row.classList.add('busy');
+  btn.classList.add('working');
+  btn.textContent = 'rewriting…';
+  const r = await fetch(`/api/workflow/${encodeURIComponent(file)}/tweak`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction }),
+  }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  row.classList.remove('busy');
+  btn.classList.remove('working');
+  btn.textContent = 'rewrite';
+  if (!r || !r.ok) {
+    const err = document.querySelector(`[data-wf-err="${file}"]`);
+    if (err) err.textContent = '✕ ' + (out.error || 'rewrite failed');
+    return;
+  }
+  editingWf = file; // land in the editor so the rewrite is read before it fires
+  wfNote = out.note || ''; // e.g. the switch overruled an "enable it" in the instruction
+  loadWorkflows();
+}
+
+async function deleteWorkflow(file) {
+  wfErr = '';
+  wfNote = '';
+  const r = await fetch(`/api/workflow/${encodeURIComponent(file)}/delete`, { method: 'POST' }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  confirmDeleteWf = null;
+  if (!r || !r.ok) { wfErr = out.error || 'could not delete it'; return loadWorkflows(); }
+  wfNote = `${file} moved to ${out.trashed} — move it back if that was a mistake`;
+  loadWorkflows();
+}
+
+async function createWorkflow() {
+  const input = $('#wf-name');
+  const name = input?.value.trim();
+  if (!name) return;
+  wfErr = '';
+  const r = await fetch('/api/workflows', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+  }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok) { wfErr = out.error || 'could not create'; return loadWorkflows(); }
+  editingWf = out.file; // a fresh workflow is a template — open it for filling in
+  loadWorkflows();
 }
 
 const STAMPS = { sent: 'sent', done: 'done', skipped: 'skipped', archive_queued: 'queued', archived: 'archived' };
+
+// "Satvik Agarwal <satvik.agarwal@razorpay.com>" — the address is furniture on a
+// card: the name says who it is, and a reply already shows exactly where it's
+// going in its own to: field. Kept on the tooltip for when it matters.
+function fromLabel(from) {
+  return String(from ?? '').replace(/\s*<[^>]*>/g, '').trim() || from;
+}
+
+// A booking form or payment link inside the proposal is an action, not prose:
+// set at lead size, card 62's URL ran three lines wide. The words stay in the
+// lead, the link becomes a chip you can actually click.
+const URL_RE = /https?:\/\/[^\s)<>"]+/g;
+
+function linkChip(url) {
+  let label = url;
+  try { label = new URL(url).hostname.replace(/^www\./, ''); } catch { /* keep the raw string */ }
+  return `<a class="chip" href="${esc(url)}" target="_blank" rel="noopener">${esc(label)} <span class="arrow">open ↗</span></a>`;
+}
+
+// #all rather than #inbox: the card outlives the thread's inbox membership, and
+// an archived thread under #inbox opens to nothing.
+function gmailLink(threadId) {
+  return `https://mail.google.com/mail/u/0/#all/${threadId}`;
+}
 
 function attachIcon(mime) {
   if (/pdf/.test(mime)) return '📄';
@@ -372,6 +926,11 @@ function cardHtml(c, smtpReady) {
     ? `<div class="stamp ${c.status}">${STAMPS[c.status] || c.status}</div>` : '';
 
   const isCompose = c.kind === 'compose';
+  // the card leads with what to do. That's the proposal — or, on a composed
+  // email, which has none, the line the user typed to produce it.
+  const lead = c.proposal || (isCompose ? c.instruction : '');
+  const leadLinks = lead.match(URL_RE) || [];
+  const leadText = leadLinks.length ? lead.replace(URL_RE, '').trim() : lead;
 
   let draft = '';
   if (c.draft) {
@@ -403,11 +962,13 @@ function cardHtml(c, smtpReady) {
     threads = `<div class="threads">${c.threads.map(t => {
       const head = `<span class="d" title="${esc(whenTitle(t.date))}">${fmtDate(t.date)}</span><span class="s">${esc(t.from)} — ${esc(t.subject)}</span>`;
       const text = t.excerpt || t.snippet;
-      if (!text) return `<div class="thread-row"><span class="d" title="${esc(whenTitle(t.date))}">${fmtDate(t.date)}</span><span class="s">${esc(t.from)} — ${esc(t.subject)}</span></div>`;
+      // a thread with no excerpt has nothing to expand, so its only way through
+      // to the mail is this link
+      if (!text) return `<div class="thread-row"><span class="d" title="${esc(whenTitle(t.date))}">${fmtDate(t.date)}</span><span class="s">${esc(t.from)} — ${esc(t.subject)}</span><a class="open" href="${gmailLink(t.threadId)}" target="_blank" rel="noopener">gmail ↗</a></div>`;
       return `<details class="thr" data-thr="${t.threadId}"${openThreads.has(t.threadId) ? ' open' : ''}>
         <summary>${head}</summary>
         <div class="thr-body">${esc(text)}
-          <a class="more" href="https://mail.google.com/mail/u/0/#inbox/${t.threadId}" target="_blank" rel="noopener">read the full thing in gmail ↗</a>
+          <a class="more" href="${gmailLink(t.threadId)}" target="_blank" rel="noopener">read the full thing in gmail ↗</a>
         </div>
       </details>`;
     }).join('')}</div>`;
@@ -446,13 +1007,16 @@ function cardHtml(c, smtpReady) {
       <span class="tag">${esc(c.category)}</span>
       <span class="when" title="${esc(whenTitle(c.date))}">${esc(whenLabel(c.date))}</span>
     </div>
-    <div class="from">${esc(c.from)}</div>
-    <div class="subject">${esc(c.subject)}</div>
+    ${leadText ? `<div class="lead">${esc(leadText)}</div>` : ''}
+    ${leadLinks.length ? `<div class="links">${leadLinks.map(linkChip).join('')}</div>` : ''}
+    <div class="ctx">
+      <span class="txt" title="${esc(c.from)} — ${esc(c.subject)}"><span class="who">${esc(fromLabel(c.from))}</span> · ${esc(c.subject)}</span>
+      ${c.threadId ? `<a class="open" href="${gmailLink(c.threadId)}" target="_blank" rel="noopener" title="open this thread in gmail">gmail ↗</a>` : ''}
+    </div>
     <div class="summary">${esc(c.summary)}</div>
-    ${c.instruction ? `<div class="asked"><b>you asked</b>${esc(c.instruction)}</div>` : ''}
+    ${c.instruction && c.instruction !== lead ? `<div class="asked"><b>you asked</b>${esc(c.instruction)}</div>` : ''}
     ${c.attachments?.length ? `<div class="attach">${c.attachments.map(a => `
-      <a class="chip" href="https://mail.google.com/mail/u/0/#inbox/${c.threadId}" target="_blank" rel="noopener">${attachIcon(a.mimeType)} ${esc(a.filename)} <span class="arrow">open in gmail ↗</span></a>`).join('')}</div>` : ''}
-    <div class="proposal"><b>proposed</b>${esc(c.proposal)}</div>
+      <a class="chip" href="${gmailLink(c.threadId)}" target="_blank" rel="noopener">${attachIcon(a.mimeType)} ${esc(a.filename)} <span class="arrow">open in gmail ↗</span></a>`).join('')}</div>` : ''}
     ${draft}
     ${threads}
     ${actions}
@@ -461,24 +1025,22 @@ function cardHtml(c, smtpReady) {
 
 function render(state) {
   lastState = state;
-  const { cards, sweep, smtpReady } = state;
+  const { cards, sweep } = state;
+  smtpReady = Boolean(state.smtpReady);
   lastSweepAt = sweep?.startedAt || null;
   renderSynced();
+  renderSweepRun(state.sweepRun);
 
-  const todo = cards.filter(TABS[0].match).length;
-  if (cards.length && todo === 0) $('#tally').innerHTML = `<b>✓ inbox swept — ${cards.length} handled</b>`;
-  else $('#tally').textContent = `${todo} to do${cards.length ? ` · ${cards.length} total` : ''}`;
-
-  const note = $('#smtp-note');
-  note.hidden = false;
-  if (smtpReady) { note.classList.add('ok'); note.textContent = 'send: armed — replies go out from this page over gmail smtp'; }
-  else { note.classList.remove('ok'); note.textContent = 'send: disabled — create a gmail app password and fill .env (see .env.example). fallback: "approve card N" in chat → gmail draft.'; }
-
-  if (!TABS.some(t => t.key === activeTab)) activeTab = 'todo';
+  if (activeTab !== 'workflows' && !TABS.some(t => t.key === activeTab)) activeTab = 'todo';
   $('#tabs').innerHTML = TABS.map(t => {
     const n = cards.filter(t.match).length;
     return `<button class="tab ${t.key === activeTab ? 'active' : ''}" data-tab="${t.key}">${t.label}<span class="cnt">${n}</span></button>`;
-  }).join('');
+  }).join('') + `<button class="tab ${activeTab === 'workflows' ? 'active' : ''}" data-tab="workflows">Workflows<span class="cnt">${workflows ? workflows.length : '·'}</span></button>`;
+
+  // the workflows tab is the rules, not the mail: the compose box and the card
+  // list have nothing to say there
+  $('#compose').hidden = activeTab === 'workflows';
+  if (activeTab === 'workflows') { renderWorkflows(); return; }
 
   const tab = TABS.find(t => t.key === activeTab);
   const list = cards.filter(tab.match).sort((a, b) => new Date(b.date) - new Date(a.date)); // newest first
@@ -560,8 +1122,48 @@ async function compose() {
 
 document.addEventListener('click', (e) => {
   if (e.target.closest('#compose-btn')) return compose();
+  if (e.target.closest('#sweep-btn')) return sweep();
   const tab = e.target.closest('button[data-tab]');
-  if (tab) { activeTab = tab.dataset.tab; if (lastState) render(lastState); return; }
+  if (tab) {
+    activeTab = tab.dataset.tab;
+    editingWf = null;
+    wfSource = null;
+    wfNote = '';
+    confirmDeleteWf = null;
+    // refetch every time, not just the first: the files change under this cache
+    // — a sweep, another window, an edit — and a stale list is a wrong list
+    if (activeTab === 'workflows') loadWorkflows();
+    if (lastState) render(lastState);
+    return;
+  }
+  if (e.target.closest('#wf-create')) return createWorkflow();
+  const wfEdit = e.target.closest('button[data-wf-edit]');
+  if (wfEdit) { editingWf = wfEdit.dataset.wfEdit; wfSource = null; confirmDeleteWf = null; renderWorkflows(true); return; }
+  const wfCancel = e.target.closest('button[data-wf-cancel]');
+  if (wfCancel) { editingWf = null; wfSource = null; wfNote = ''; renderWorkflows(true); return; }
+  const wfDel = e.target.closest('button[data-wf-delete]');
+  if (wfDel) { confirmDeleteWf = wfDel.dataset.wfDelete; wfNote = ''; renderWorkflows(true); return; }
+  const wfDelNo = e.target.closest('button[data-wf-delete-no]');
+  if (wfDelNo) { confirmDeleteWf = null; renderWorkflows(true); return; }
+  const wfDelYes = e.target.closest('button[data-wf-delete-yes]');
+  if (wfDelYes) return deleteWorkflow(wfDelYes.dataset.wfDeleteYes);
+  const wfSrc = e.target.closest('button[data-wf-source]');
+  if (wfSrc) {
+    // switching view mid-edit would drop whatever is in the other one, so carry
+    // it across: the form's state becomes the source text and back again
+    const file = wfSrc.dataset.wfSource;
+    const w = workflows.find(x => x.file === file);
+    if (w) w.text = composeWorkflow(file);
+    wfSource = wfSource === file ? null : file;
+    renderWorkflows(true);
+    return;
+  }
+  const wfSave = e.target.closest('button[data-wf-save]');
+  if (wfSave) return saveWorkflow(wfSave.dataset.wfSave, { text: composeWorkflow(wfSave.dataset.wfSave) });
+  const wfTweak = e.target.closest('button[data-wf-tweak]');
+  if (wfTweak) return tweakWorkflow(wfTweak.dataset.wfTweak);
+  const wfToggle = e.target.closest('button[data-wf-toggle]');
+  if (wfToggle) return saveWorkflow(wfToggle.dataset.wfToggle, { enabled: wfToggle.dataset.enabled !== 'true' });
   const btn = e.target.closest('button[data-act]');
   if (btn) return act(btn.dataset.card, btn.dataset.act, btn);
   const tw = e.target.closest('button[data-tweak]');
@@ -571,8 +1173,25 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches('[data-tweak-input]')) tweak(e.target.dataset.tweakInput);
   if (e.key === 'Enter' && e.target.id === 'compose-input') compose();
+  if (e.key === 'Enter' && e.target.id === 'wf-name') createWorkflow();
+  if (e.key === 'Enter' && e.target.matches('[data-wf-tweak-input]')) tweakWorkflow(e.target.dataset.wfTweakInput);
   if (e.key === 'Enter' && e.target.matches('input.recip')) e.target.blur(); // blur → focusout saves
 });
+
+// keep the gutter counting the lines the textarea actually holds…
+document.addEventListener('input', (e) => {
+  const ta = e.target.closest?.('.wf-edit');
+  if (!ta) return;
+  const g = document.querySelector(`[data-wf-gutter="${ta.dataset.wfText}"]`);
+  if (g) g.innerHTML = gutterFor(ta.value);
+});
+// …and scrolled to the same line. `scroll` doesn't bubble, so capture it.
+document.addEventListener('scroll', (e) => {
+  const ta = e.target.closest?.('.wf-edit');
+  if (!ta) return;
+  const g = document.querySelector(`[data-wf-gutter="${ta.dataset.wfText}"]`);
+  if (g) g.scrollTop = ta.scrollTop;
+}, true);
 
 // `toggle` doesn't bubble — capture it so open accordions survive the next repaint
 document.addEventListener('toggle', (e) => {
@@ -605,7 +1224,7 @@ async function poll(force) {
   // interval polls yield to active typing/rewrites; forced polls (after a click) always repaint
   if (!force) {
     const ae = document.activeElement;
-    if (ae && (ae.isContentEditable || ae.matches?.('[data-tweak-input], input.recip'))) return;
+    if (ae && (ae.isContentEditable || ae.matches?.('[data-tweak-input], input.recip, [data-wf-tweak-input], #wf-name, .wf-edit, [data-wf-field]'))) return;
     if (document.querySelector('.tweak.busy')) return;
   }
   try {
@@ -617,8 +1236,8 @@ async function poll(force) {
   } catch { /* server restarting; retry next tick */ }
 }
 poll();
+loadWorkflows(); // one request at startup so the tab shows a count, not a placeholder
 setInterval(poll, 1500);
-setInterval(renderSynced, 30000); // keep the "last synced Xm ago" fresh between sweeps
 // ---------- theme: light / system / dark, remembered across reloads ----------
 function applyTheme(mode) {
   const root = document.documentElement;

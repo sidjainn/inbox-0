@@ -20,6 +20,8 @@ context/*
 workflows/*.md
 !workflows/README.md
 !workflows/*.example.md
+# where the app puts a workflow you delete — same personal content, still local
+workflows/.trash/
 
 
 # Personal email data written by the app (cards, sweep state, audit log,

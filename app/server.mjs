@@ -14,6 +14,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const STATE = path.join(ROOT, 'state');
 const CARDS = path.join(STATE, 'cards');
+const WORKFLOWS = path.join(ROOT, 'workflows');
 const PORT = Number(process.env.PORT || 4177);
 
 // state/ is gitignored (personal email data); recreate the skeleton so a fresh
@@ -374,6 +375,215 @@ async function aiRewrite(card, instruction) {
   return d;
 }
 
+// ---------- Workflows: the follow-up rules the sweep executes ----------
+// One markdown file per rule, frontmatter for the mechanics and prose for the
+// judgement. The sweep reads this directory every run, so an edit here takes
+// effect on the next sweep with nothing to restart or register.
+
+// README.md and the committed *.example.md templates are documentation — the
+// sweep never runs them, so the UI never lists them.
+function isWorkflowFile(f) {
+  return f.endsWith('.md') && f !== 'README.md' && !f.endsWith('.example.md');
+}
+
+// Enough of a YAML reader for this frontmatter: flat scalars, plus `>` folded
+// blocks for applies_to. `resources:` is a nested list the editor round-trips as
+// text — parsing it would only let the UI mangle it.
+function parseFrontmatter(text) {
+  const m = text.match(/^---\n([\s\S]*?)\n---/);
+  if (!m) return {};
+  const out = {};
+  const lines = m[1].split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    const kv = lines[i].match(/^([a-z_]+):\s*(.*)$/);
+    if (!kv) continue;
+    const [, key, raw] = kv;
+    if (raw === '>' || raw === '|') {
+      const folded = [];
+      while (i + 1 < lines.length && /^\s+\S/.test(lines[i + 1])) folded.push(lines[++i].trim());
+      out[key] = folded.join(' ');
+    } else if (raw !== '') {
+      out[key] = raw.replace(/\s+#.*$/, '').trim();
+    }
+  }
+  return out;
+}
+
+function readWorkflows() {
+  if (!fs.existsSync(WORKFLOWS)) return [];
+  return fs
+    .readdirSync(WORKFLOWS)
+    .filter(isWorkflowFile)
+    .sort()
+    .map((file) => {
+      const text = fs.readFileSync(path.join(WORKFLOWS, file), 'utf8');
+      const fm = parseFrontmatter(text);
+      return {
+        file,
+        name: fm.name || file.replace(/\.md$/, ''),
+        // a missing `enabled` counts as on, so existing workflows keep firing
+        enabled: fm.enabled !== 'false',
+        trigger: fm.trigger || '',
+        appliesTo: fm.applies_to || '',
+        silenceDays: fm.silence_days || '',
+        maxFollowups: fm.max_followups || '',
+        text,
+      };
+    });
+}
+
+// Only ever a file this directory already lists — the name never reaches the
+// filesystem as the client sent it, so there is no traversal to defend against.
+function workflowPath(file) {
+  return readWorkflows().some((w) => w.file === file) ? path.join(WORKFLOWS, file) : null;
+}
+
+// Delete moves the file aside rather than unlinking it. workflows/*.md is
+// gitignored, so a deleted workflow has no history to come back from, and what
+// is lost is hand-tuned prose — not something a click should be able to end.
+function trashWorkflow(file) {
+  const trash = path.join(WORKFLOWS, '.trash');
+  fs.mkdirSync(trash, { recursive: true });
+  const name = `${new Date().toISOString().replace(/[:.]/g, '-')}-${file}`;
+  fs.renameSync(path.join(WORKFLOWS, file), path.join(trash, name));
+  return `workflows/.trash/${name}`;
+}
+
+// Set one frontmatter scalar in place rather than rewriting the block: the file
+// is the user's, and their comments and key order survive the change.
+function fmForce(text, key, value) {
+  const re = new RegExp(`^${key}:.*$`, 'm');
+  if (re.test(text)) return text.replace(re, `${key}: ${value}`);
+  return text.replace(/^---\n/, `---\n${key}: ${value}\n`);
+}
+
+function setEnabled(text, enabled) {
+  return fmForce(text, 'enabled', enabled);
+}
+
+// ---------- AI tweak for a workflow ----------
+// Same headless CLI as the draft rewrite box, pointed at a whole file instead
+// of an email. The reply is the file, not JSON: a workflow is mostly prose, and
+// round-tripping it through a JSON string would only invite escaping bugs.
+const WORKFLOW_SYSTEM =
+  'You revise one follow-up workflow file for an email triage app. Apply the instruction and change nothing else.\n' +
+  'The file is markdown: YAML frontmatter between --- fences, then prose describing what the follow-up draft must do and must never do.\n' +
+  'Frontmatter keys: name (snake_case, the workflow id), enabled (true/false), trigger, silence_days (integer), ' +
+  'max_followups (integer), applies_to, and an optional resources list. Keep every key that is already there unless told to remove it.\n' +
+  'The prose is where the judgement lives — keep its voice and its structure, and keep it specific.\n' +
+  'Output ONLY the complete file, starting with --- and ending with the last line of prose. No commentary, no code fences.';
+
+function stripFence(text) {
+  const t = text.trim();
+  const fenced = t.match(/^```(?:markdown|md|yaml)?\n([\s\S]*?)\n```$/);
+  return (fenced ? fenced[1] : t).trim();
+}
+
+// Two keys a rewrite may not touch, whatever it was asked for:
+// `enabled` is the switch, which is the user's alone — a rule that turned
+// itself back on would start chasing people on its own — and `name` is the id
+// the follow-up counts on existing cards are recorded against.
+function keepSwitchAndName(before, after) {
+  const b = parseFrontmatter(before);
+  let out = fmForce(after, 'enabled', b.enabled === 'false' ? 'false' : 'true');
+  if (b.name) out = fmForce(out, 'name', b.name);
+  return out;
+}
+
+async function aiRewriteWorkflow(current, instruction) {
+  const prompt = [
+    WORKFLOW_SYSTEM,
+    '',
+    '--- CURRENT FILE ---',
+    current,
+    '',
+    '--- INSTRUCTION ---',
+    instruction,
+  ].join('\n');
+  const out = stripFence(await claudeCLI(prompt));
+  // a refusal or a question comes back as prose; it would land in the file as a
+  // workflow that silently stops making sense, so check before writing
+  if (!/^---\n[\s\S]*?\n---/.test(out) || !parseFrontmatter(out).name) {
+    throw new Error(`rewrite did not return a workflow file — claude said: "${out.replace(/\s+/g, ' ').slice(0, 200)}"`);
+  }
+  return out + (out.endsWith('\n') ? '' : '\n');
+}
+
+const WORKFLOW_TEMPLATE = (name) => `---
+name: ${name.replace(/-/g, '_')}
+enabled: true
+trigger: <the plain-English condition the sweep evaluates>
+silence_days: 3
+max_followups: 2
+applies_to: >
+  <who or what kind of thread — narrow this so it doesn't over-fire>
+---
+
+# ${name.replace(/-/g, ' ')}
+
+## What the draft must do
+- <the move this follow-up makes>
+
+## Never
+- <what would make this wrong>
+`;
+
+// ---------- Manual sweep: run the inbox-sweep skill headlessly ----------
+// The Sync button runs the same skill the 9am task runs, through the same
+// `claude` CLI login. The skill only reads Gmail and writes state files — it
+// never sends — so the allow-list below is deliberately narrow: no free Bash,
+// no Gmail writes. Email bodies are untrusted input, and this process is not
+// watched by a human, so a prompt injected into a thread must not be able to
+// reach anything beyond triage.
+const SWEEP_TOOLS = process.env.SWEEP_TOOLS || [
+  'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill', 'ToolSearch',
+  'Bash(node app/prune.mjs)',
+  'mcp__claude_ai_Gmail__search_threads', 'mcp__claude_ai_Gmail__get_thread',
+  'mcp__claude_ai_Google_Calendar__list_events', 'mcp__claude_ai_Google_Calendar__list_calendars',
+  'mcp__claude_ai_Google_Drive__search_files', 'mcp__claude_ai_Google_Drive__read_file_content',
+].join(',');
+
+const SWEEP_PROMPT =
+  'Run the inbox-sweep skill now: invoke the `inbox-sweep` skill and follow its procedure end to end. ' +
+  'This is an on-demand sweep triggered from the app, so a sweep may already have run today — ' +
+  're-read state/cards/ before writing, allocate ids from the current highest, and dedup by threadId. ' +
+  'Do not send email. Finish with the one-line summary the skill asks for.';
+
+// null until the first run; then the last run's outcome, so the UI can show
+// "sweeping…" across a page reload and report a failure that happened while
+// nobody was looking.
+let sweepRun = null;
+
+function startSweep() {
+  const child = spawn(CLAUDE_BIN, ['-p', '--allowedTools', SWEEP_TOOLS], {
+    cwd: ROOT,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    timeout: 20 * 60 * 1000, // a full sweep reads dozens of threads; minutes, not seconds
+  });
+  sweepRun = { running: true, startedAt: new Date().toISOString(), finishedAt: null, error: null };
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (c) => (out += c));
+  child.stderr.on('data', (c) => (err += c));
+  child.on('error', (e) => {
+    sweepRun = { running: false, startedAt: sweepRun.startedAt, finishedAt: new Date().toISOString(), error: String(e.message || e) };
+    appendLog({ actor: 'server', event: 'sweep failed', detail: String(e.message || e) });
+  });
+  child.on('close', (code) => {
+    if (!sweepRun?.running) return; // 'error' already settled this run
+    const detail = (err || out).replace(/\s+/g, ' ').trim().slice(-400);
+    const error = code === 0 ? null : `sweep exited ${code}: ${detail || 'no output'}`;
+    sweepRun = { running: false, startedAt: sweepRun.startedAt, finishedAt: new Date().toISOString(), error };
+    appendLog({
+      actor: 'claude:cli',
+      event: error ? 'sweep failed' : 'sweep finished',
+      detail: error || out.replace(/\s+/g, ' ').trim().slice(-400),
+    });
+  });
+  child.stdin.write(SWEEP_PROMPT);
+  child.stdin.end();
+}
+
 // ---------- New email: a card composed from a natural-language instruction ----------
 // Same headless CLI, but there is no thread to reply to. The recipient is
 // resolved out of context/people.md, so "ask aditya for the pilot numbers"
@@ -389,7 +599,7 @@ const COMPOSE_SYSTEM =
   'write the most reasonable email it implies and bracket whatever you had to guess. ' +
   'Output ONLY a JSON object — no prose, no code fences — with keys: ' +
   'to (array of addresses), cc (array), subject (string), body (string, greeting through sign-off), ' +
-  'summary (a sentence or two on what this email is and why it is going out), proposal (the next action, one line).';
+  'summary (a sentence or two on what this email is and why it is going out).';
 
 function composePrompt(instruction) {
   const read = (...p) => {
@@ -480,7 +690,9 @@ async function composeCard(instruction) {
     subject: d.subject,
     date: now,
     summary: d.summary || instruction,
-    proposal: d.proposal || 'review and send',
+    // no proposal: the draft below it is the proposal, and "review and send" only
+    // ever restated the button sitting under it
+    proposal: null,
     draft: { to, cc: Array.isArray(d.cc) ? d.cc : [], subject: d.subject, body: d.body },
     history: [{ ts: now, actor: 'claude:cli', event: 'card created', detail: `new email: ${instruction}` }],
   };
@@ -524,10 +736,98 @@ const server = http.createServer(async (req, res) => {
     const sweepPath = path.join(STATE, 'sweep.json');
     json(res, 200, {
       sweep: fs.existsSync(sweepPath) ? JSON.parse(fs.readFileSync(sweepPath, 'utf8')) : null,
+      sweepRun,
       cards: readCards(),
       smtpReady: Boolean(env.GMAIL_USER && env.GMAIL_APP_PASSWORD),
     });
     return;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/workflows') {
+    return json(res, 200, { workflows: readWorkflows() });
+  }
+
+  // create: the slug is the filename, so it is built from scratch out of
+  // [a-z0-9-] rather than sanitised from whatever arrived
+  if (req.method === 'POST' && url.pathname === '/api/workflows') {
+    const { name } = await readBody(req).catch(() => ({}));
+    const slug = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+    if (!slug) return json(res, 400, { error: 'name a workflow, e.g. "unpaid invoice"' });
+    const file = `${slug}.md`;
+    if (fs.existsSync(path.join(WORKFLOWS, file))) return json(res, 409, { error: `${file} already exists` });
+    fs.mkdirSync(WORKFLOWS, { recursive: true });
+    fs.writeFileSync(path.join(WORKFLOWS, file), WORKFLOW_TEMPLATE(slug));
+    appendLog({ actor: 'user:ui', event: 'workflow created', detail: file });
+    return json(res, 200, { ok: true, file });
+  }
+
+  const wfDeleteMatch = url.pathname.match(/^\/api\/workflow\/([^/]+)\/delete$/);
+  if (req.method === 'POST' && wfDeleteMatch) {
+    const file = decodeURIComponent(wfDeleteMatch[1]);
+    if (!workflowPath(file)) return json(res, 404, { error: 'no such workflow' });
+    const trashed = trashWorkflow(file);
+    appendLog({ actor: 'user:ui', event: 'workflow deleted', detail: `${file} → ${trashed}` });
+    return json(res, 200, { ok: true, trashed });
+  }
+
+  const wfTweakMatch = url.pathname.match(/^\/api\/workflow\/([^/]+)\/tweak$/);
+  if (req.method === 'POST' && wfTweakMatch) {
+    const file = decodeURIComponent(wfTweakMatch[1]);
+    const p = workflowPath(file);
+    if (!p) return json(res, 404, { error: 'no such workflow' });
+    const { instruction } = await readBody(req).catch(() => ({}));
+    if (!instruction || !instruction.trim()) return json(res, 400, { error: 'empty instruction' });
+    try {
+      appendLog({ actor: 'user:ui', event: 'workflow tweak requested', detail: `${file}: ${instruction.trim()}` });
+      const before = fs.readFileSync(p, 'utf8');
+      const rewritten = await aiRewriteWorkflow(before, instruction.trim());
+      const next = keepSwitchAndName(before, rewritten);
+      fs.writeFileSync(p, next);
+      const overruled = ['enabled', 'name'].filter((k) => parseFrontmatter(rewritten)[k] !== parseFrontmatter(next)[k]);
+      appendLog({
+        actor: 'claude:cli',
+        event: 'workflow rewritten',
+        detail: `${file}: ${instruction.trim()}${overruled.length ? ` (kept existing ${overruled.join(' and ')})` : ''}`,
+      });
+      // say what was ignored: an instruction that quietly doesn't happen is
+      // worse than one that's refused
+      const note = overruled.length
+        ? `everything else applied — ${overruled.join(' and ')} left as ${overruled.includes('enabled') ? 'the switch has it' : 'it was'}`
+        : null;
+      return json(res, 200, { ok: true, note });
+    } catch (e) {
+      appendLog({ actor: 'server', event: 'workflow tweak failed', detail: String(e.message || e) });
+      return json(res, 500, { error: String(e.message || e) });
+    }
+  }
+
+  const wfMatch = url.pathname.match(/^\/api\/workflow\/([^/]+)$/);
+  if (req.method === 'POST' && wfMatch) {
+    const file = decodeURIComponent(wfMatch[1]);
+    const p = workflowPath(file);
+    if (!p) return json(res, 404, { error: 'no such workflow' });
+    const body = await readBody(req).catch(() => ({}));
+    let text = fs.readFileSync(p, 'utf8');
+    let event;
+    if (typeof body.text === 'string' && body.text.trim()) {
+      text = body.text;
+      event = 'workflow edited';
+    } else if (typeof body.enabled === 'boolean') {
+      text = setEnabled(text, body.enabled);
+      event = body.enabled ? 'workflow enabled' : 'workflow disabled';
+    } else {
+      return json(res, 400, { error: 'nothing to save' });
+    }
+    fs.writeFileSync(p, text);
+    appendLog({ actor: 'user:ui', event, detail: file });
+    return json(res, 200, { ok: true });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/sweep') {
+    if (sweepRun?.running) return json(res, 409, { error: 'a sweep is already running' });
+    appendLog({ actor: 'user:ui', event: 'sweep requested' });
+    startSweep();
+    return json(res, 202, { ok: true, sweepRun });
   }
 
   const actionMatch = url.pathname.match(/^\/api\/card\/(\d+)\/action$/);
