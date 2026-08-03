@@ -161,6 +161,10 @@
     border-left:3px solid var(--accent);background:var(--accent-soft);font-size:var(--t-small);line-height:1.55}
   .proposal b{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;
     color:var(--accent);display:block;margin-bottom:4px}
+  /* On a card that carries a draft the proposal is no longer the answer — the
+     draft is. What's left worth reading is the condition on sending it, so it
+     rides above the draft as a caption instead of claiming a block of its own. */
+  .cond{font-size:var(--t-small);line-height:1.5;color:var(--ink-soft);margin-bottom:9px}
 
   /* the verbatim prompt behind a composed email */
   .asked{margin-top:10px;padding:9px 13px;border-left:2px solid var(--line);color:var(--ink-soft);
@@ -396,6 +400,13 @@ async function sweep() {
 
 const STAMPS = { sent: 'sent', done: 'done', skipped: 'skipped', archive_queued: 'queued', archived: 'archived' };
 
+// "Satvik Agarwal <satvik.agarwal@razorpay.com>" — the address is furniture on a
+// card: the name says who it is, and a reply already shows exactly where it's
+// going in its own to: field. Kept on the tooltip for when it matters.
+function fromLabel(from) {
+  return String(from ?? '').replace(/\s*<[^>]*>/g, '').trim() || from;
+}
+
 function attachIcon(mime) {
   if (/pdf/.test(mime)) return '📄';
   if (/calendar|ics/.test(mime)) return '📅';
@@ -425,6 +436,7 @@ function cardHtml(c, smtpReady) {
     draft = `
       <div class="draft">
         <div class="label">${isCompose ? 'draft email' : 'draft reply'}</div>
+        ${c.proposal ? `<div class="cond">${esc(c.proposal)}</div>` : ''}
         ${recips}
         <div class="body" contenteditable="${pending}" data-card="${c.id}">${esc(c.draft.body)}</div>
         ${c.status === 'pending' ? `
@@ -484,13 +496,13 @@ function cardHtml(c, smtpReady) {
       <span class="tag">${esc(c.category)}</span>
       <span class="when" title="${esc(whenTitle(c.date))}">${esc(whenLabel(c.date))}</span>
     </div>
-    <div class="from">${esc(c.from)}</div>
+    <div class="from" title="${esc(c.from)}">${esc(fromLabel(c.from))}</div>
     <div class="subject">${esc(c.subject)}</div>
     <div class="summary">${esc(c.summary)}</div>
     ${c.instruction ? `<div class="asked"><b>you asked</b>${esc(c.instruction)}</div>` : ''}
     ${c.attachments?.length ? `<div class="attach">${c.attachments.map(a => `
       <a class="chip" href="https://mail.google.com/mail/u/0/#inbox/${c.threadId}" target="_blank" rel="noopener">${attachIcon(a.mimeType)} ${esc(a.filename)} <span class="arrow">open in gmail ↗</span></a>`).join('')}</div>` : ''}
-    <div class="proposal"><b>proposed</b>${esc(c.proposal)}</div>
+    ${!c.draft && c.proposal ? `<div class="proposal"><b>proposed</b>${esc(c.proposal)}</div>` : ''}
     ${draft}
     ${threads}
     ${actions}
