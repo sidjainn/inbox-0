@@ -868,6 +868,21 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches('input.recip')) e.target.blur(); // blur → focusout saves
 });
 
+// keep the gutter counting the lines the textarea actually holds…
+document.addEventListener('input', (e) => {
+  const ta = e.target.closest?.('.wf-edit');
+  if (!ta) return;
+  const g = document.querySelector(`[data-wf-gutter="${ta.dataset.wfText}"]`);
+  if (g) g.innerHTML = gutterFor(ta.value);
+});
+// …and scrolled to the same line. `scroll` doesn't bubble, so capture it.
+document.addEventListener('scroll', (e) => {
+  const ta = e.target.closest?.('.wf-edit');
+  if (!ta) return;
+  const g = document.querySelector(`[data-wf-gutter="${ta.dataset.wfText}"]`);
+  if (g) g.scrollTop = ta.scrollTop;
+}, true);
+
 // `toggle` doesn't bubble — capture it so open accordions survive the next repaint
 document.addEventListener('toggle', (e) => {
   const d = e.target.closest?.('details.thr');
