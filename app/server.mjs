@@ -88,42 +88,11 @@ function formatFrom(user, name) {
   return enc === name ? `"${name.replace(/"/g, '')}" <${user}>` : `${enc} <${user}>`;
 }
 
-function smtpSend({ user, pass, fromName, to, cc = [], subject, body, inReplyTo, references }) {
+// Runs a scripted SMTP conversation: each step waits for its `expect` code, then
+// writes `send`. The step marked `last` resolves on its response without writing,
+// so the same machine drives a real send and a login-only check.
+function smtpScript(script) {
   return new Promise((resolve, reject) => {
-    const rcpts = [...to, ...cc];
-    const msg = [
-      `From: ${formatFrom(user, fromName)}`,
-      `To: ${to.join(', ')}`,
-      cc.length ? `Cc: ${cc.join(', ')}` : null,
-      `Subject: ${encodeHeader(subject)}`,
-      `Date: ${new Date().toUTCString()}`,
-      `Message-ID: <sweep-${Date.now()}-${Math.random().toString(36).slice(2)}@gmail.com>`,
-      // without these two the reply starts a brand-new Gmail thread
-      inReplyTo ? `In-Reply-To: ${inReplyTo}` : null,
-      inReplyTo ? `References: ${[references, inReplyTo].filter(Boolean).join(' ')}` : null,
-      'MIME-Version: 1.0',
-      'Content-Type: text/plain; charset=utf-8',
-      'Content-Transfer-Encoding: 8bit',
-      '',
-      body,
-    ]
-      .filter((l) => l !== null)
-      .join('\r\n')
-      .replace(/\r?\n/g, '\r\n')
-      .replace(/^\./gm, '..');
-
-    const script = [
-      { expect: 220, send: 'EHLO inbox-sweep.local' },
-      { expect: 250, send: 'AUTH LOGIN' },
-      { expect: 334, send: Buffer.from(user).toString('base64') },
-      { expect: 334, send: Buffer.from(pass).toString('base64') },
-      { expect: 235, send: `MAIL FROM:<${user}>` },
-      ...rcpts.map((r) => ({ expect: 250, send: `RCPT TO:<${r}>` })),
-      { expect: 250, send: 'DATA' },
-      { expect: 354, send: msg + '\r\n.' },
-      { expect: 250, send: 'QUIT', last: true },
-    ];
-
     const sock = tls.connect(465, 'smtp.gmail.com', { servername: 'smtp.gmail.com' });
     sock.setTimeout(20000, () => fail(new Error('SMTP timeout')));
     let buf = '';
@@ -166,6 +135,55 @@ function smtpSend({ user, pass, fromName, to, cc = [], subject, body, inReplyTo,
       }
     });
   });
+}
+
+function smtpSend({ user, pass, fromName, to, cc = [], subject, body, inReplyTo, references }) {
+  const rcpts = [...to, ...cc];
+  const msg = [
+    `From: ${formatFrom(user, fromName)}`,
+    `To: ${to.join(', ')}`,
+    cc.length ? `Cc: ${cc.join(', ')}` : null,
+    `Subject: ${encodeHeader(subject)}`,
+    `Date: ${new Date().toUTCString()}`,
+    `Message-ID: <sweep-${Date.now()}-${Math.random().toString(36).slice(2)}@gmail.com>`,
+    // without these two the reply starts a brand-new Gmail thread
+    inReplyTo ? `In-Reply-To: ${inReplyTo}` : null,
+    inReplyTo ? `References: ${[references, inReplyTo].filter(Boolean).join(' ')}` : null,
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=utf-8',
+    'Content-Transfer-Encoding: 8bit',
+    '',
+    body,
+  ]
+    .filter((l) => l !== null)
+    .join('\r\n')
+    .replace(/\r?\n/g, '\r\n')
+    .replace(/^\./gm, '..');
+
+  return smtpScript([
+    { expect: 220, send: 'EHLO inbox-sweep.local' },
+    { expect: 250, send: 'AUTH LOGIN' },
+    { expect: 334, send: Buffer.from(user).toString('base64') },
+    { expect: 334, send: Buffer.from(pass).toString('base64') },
+    { expect: 235, send: `MAIL FROM:<${user}>` },
+    ...rcpts.map((r) => ({ expect: 250, send: `RCPT TO:<${r}>` })),
+    { expect: 250, send: 'DATA' },
+    { expect: 354, send: msg + '\r\n.' },
+    { expect: 250, send: 'QUIT', last: true },
+  ]);
+}
+
+// The setup check: authenticate and hang up. Stopping before MAIL FROM is the
+// point — proving the app password works must not be able to put mail on the
+// wire, however the check is called.
+function smtpVerify({ user, pass }) {
+  return smtpScript([
+    { expect: 220, send: 'EHLO inbox-sweep.local' },
+    { expect: 250, send: 'AUTH LOGIN' },
+    { expect: 334, send: Buffer.from(user).toString('base64') },
+    { expect: 334, send: Buffer.from(pass).toString('base64') },
+    { expect: 235, send: 'QUIT', last: true },
+  ]);
 }
 
 // ---------- minimal IMAP client (imap.gmail.com:993) ----------
@@ -287,6 +305,16 @@ function imapFetchReplyHeaders({ user, pass, gmailMessageId }) {
     const references = (text.match(/^References:\s*([\s\S]*?)(?=\n\S|\n\n|$)/mi) || [])[1];
     if (!messageId) return null;
     return { messageId, references: (references || '').replace(/\s+/g, ' ').trim() };
+  });
+}
+
+// Selecting All Mail is the check, not logging in: Gmail accepts the password
+// on an account with IMAP switched off and then refuses the mailbox, which is
+// exactly the state where Archive would fail later with nothing to point at.
+function imapVerify({ user, pass }) {
+  return imapSession({ user, pass }, async (send) => {
+    await send('SELECT "[Gmail]/All Mail"');
+    return true;
   });
 }
 
