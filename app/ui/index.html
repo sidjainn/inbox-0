@@ -319,6 +319,14 @@
   .wf-pair span{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint)}
   .wf-kept{grid-column:2;font-family:var(--mono);font-size:var(--t-micro);color:var(--ink-faint)}
   .wf-note{font-family:var(--mono);font-size:var(--t-mono);color:var(--warn);margin-bottom:14px}
+  /* Confirming in the card, not in a browser dialog: the thing being deleted
+     stays on screen while you decide, which is the whole point of asking. */
+  .wf-confirm{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;padding:12px 15px;
+    border-radius:9px;border-left:3px solid var(--accent);background:var(--accent-soft);
+    font-size:var(--t-small);line-height:1.5}
+  .wf-confirm .fill{flex:1;min-width:200px}
+  .wf-confirm button{padding:7px 13px}
+  .icon-btn.danger:hover{color:var(--accent);border-color:var(--accent)}
 
   .wf-body{margin-top:14px;border:1px solid var(--line);border-radius:9px;background:var(--card-2);
     padding:16px 19px;font-size:var(--t-small);line-height:1.65;outline:none;
@@ -513,6 +521,7 @@ let editingWf = null; // file open in the editor; a repaint while it's set would
 let wfSource = null;  // that file shown as raw markdown instead of the form
 let wfErr = '';
 let wfNote = ''; // something the app did differently from what was asked, said out loud
+let confirmDeleteWf = null; // file whose delete is waiting on a second click
 
 async function loadWorkflows() {
   const r = await fetch('/api/workflows').catch(() => null);
@@ -737,6 +746,8 @@ function workflowHtml(w) {
             title="${wfSource === w.file ? 'back to the form' : 'edit the raw file'}" aria-label="toggle source">&lt;/&gt;</button>` : ''}
         <button class="icon-btn" data-wf-${editing ? 'cancel' : 'edit'}="${esc(w.file)}"
           title="${editing ? 'discard changes' : 'edit'}" aria-label="${editing ? 'cancel' : 'edit'}">${editing ? '✕' : '✎'}</button>
+        ${editing ? '' : `<button class="icon-btn danger" data-wf-delete="${esc(w.file)}"
+          title="delete this workflow" aria-label="delete">🗑</button>`}
         <button class="switch" role="switch" aria-checked="${w.enabled}" data-wf-toggle="${esc(w.file)}"
           data-enabled="${w.enabled}" title="${w.enabled ? 'firing — click to switch off' : 'switched off — click to switch on'}"
           aria-label="${w.enabled ? 'switch off' : 'switch on'}"></button>
@@ -744,6 +755,12 @@ function workflowHtml(w) {
     </div>
     <div class="lead">${esc(workflowHeading(w))}</div>
     ${editing ? '' : (w.appliesTo ? `<div class="wf-meta"><b>applies to</b> ${esc(w.appliesTo)}</div>` : '')}
+    ${confirmDeleteWf === w.file ? `
+    <div class="wf-confirm">
+      <span class="fill">delete <b>${esc(w.file)}</b>? it stops firing and moves to <code>workflows/.trash</code>, where you can put it back or remove it for good.</span>
+      <button class="primary" data-wf-delete-yes="${esc(w.file)}">delete</button>
+      <button data-wf-delete-no="1">keep it</button>
+    </div>` : ''}
     ${editing ? workflowEditor(w) : `
     <div class="tweak">
       <input type="text" data-wf-tweak-input="${esc(w.file)}"
@@ -832,6 +849,17 @@ async function tweakWorkflow(file) {
   }
   editingWf = file; // land in the editor so the rewrite is read before it fires
   wfNote = out.note || ''; // e.g. the switch overruled an "enable it" in the instruction
+  loadWorkflows();
+}
+
+async function deleteWorkflow(file) {
+  wfErr = '';
+  wfNote = '';
+  const r = await fetch(`/api/workflow/${encodeURIComponent(file)}/delete`, { method: 'POST' }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  confirmDeleteWf = null;
+  if (!r || !r.ok) { wfErr = out.error || 'could not delete it'; return loadWorkflows(); }
+  wfNote = `${file} moved to ${out.trashed} — move it back if that was a mistake`;
   loadWorkflows();
 }
 
@@ -1092,6 +1120,7 @@ document.addEventListener('click', (e) => {
     editingWf = null;
     wfSource = null;
     wfNote = '';
+    confirmDeleteWf = null;
     // refetch every time, not just the first: the files change under this cache
     // — a sweep, another window, an edit — and a stale list is a wrong list
     if (activeTab === 'workflows') loadWorkflows();
@@ -1100,9 +1129,15 @@ document.addEventListener('click', (e) => {
   }
   if (e.target.closest('#wf-create')) return createWorkflow();
   const wfEdit = e.target.closest('button[data-wf-edit]');
-  if (wfEdit) { editingWf = wfEdit.dataset.wfEdit; wfSource = null; renderWorkflows(true); return; }
+  if (wfEdit) { editingWf = wfEdit.dataset.wfEdit; wfSource = null; confirmDeleteWf = null; renderWorkflows(true); return; }
   const wfCancel = e.target.closest('button[data-wf-cancel]');
   if (wfCancel) { editingWf = null; wfSource = null; wfNote = ''; renderWorkflows(true); return; }
+  const wfDel = e.target.closest('button[data-wf-delete]');
+  if (wfDel) { confirmDeleteWf = wfDel.dataset.wfDelete; wfNote = ''; renderWorkflows(true); return; }
+  const wfDelNo = e.target.closest('button[data-wf-delete-no]');
+  if (wfDelNo) { confirmDeleteWf = null; renderWorkflows(true); return; }
+  const wfDelYes = e.target.closest('button[data-wf-delete-yes]');
+  if (wfDelYes) return deleteWorkflow(wfDelYes.dataset.wfDeleteYes);
   const wfSrc = e.target.closest('button[data-wf-source]');
   if (wfSrc) {
     // switching view mid-edit would drop whatever is in the other one, so carry

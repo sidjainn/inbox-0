@@ -438,6 +438,17 @@ function workflowPath(file) {
   return readWorkflows().some((w) => w.file === file) ? path.join(WORKFLOWS, file) : null;
 }
 
+// Delete moves the file aside rather than unlinking it. workflows/*.md is
+// gitignored, so a deleted workflow has no history to come back from, and what
+// is lost is hand-tuned prose — not something a click should be able to end.
+function trashWorkflow(file) {
+  const trash = path.join(WORKFLOWS, '.trash');
+  fs.mkdirSync(trash, { recursive: true });
+  const name = `${new Date().toISOString().replace(/[:.]/g, '-')}-${file}`;
+  fs.renameSync(path.join(WORKFLOWS, file), path.join(trash, name));
+  return `workflows/.trash/${name}`;
+}
+
 // Set one frontmatter scalar in place rather than rewriting the block: the file
 // is the user's, and their comments and key order survive the change.
 function fmForce(text, key, value) {
@@ -748,6 +759,15 @@ const server = http.createServer(async (req, res) => {
     fs.writeFileSync(path.join(WORKFLOWS, file), WORKFLOW_TEMPLATE(slug));
     appendLog({ actor: 'user:ui', event: 'workflow created', detail: file });
     return json(res, 200, { ok: true, file });
+  }
+
+  const wfDeleteMatch = url.pathname.match(/^\/api\/workflow\/([^/]+)\/delete$/);
+  if (req.method === 'POST' && wfDeleteMatch) {
+    const file = decodeURIComponent(wfDeleteMatch[1]);
+    if (!workflowPath(file)) return json(res, 404, { error: 'no such workflow' });
+    const trashed = trashWorkflow(file);
+    appendLog({ actor: 'user:ui', event: 'workflow deleted', detail: `${file} → ${trashed}` });
+    return json(res, 200, { ok: true, trashed });
   }
 
   const wfTweakMatch = url.pathname.match(/^\/api\/workflow\/([^/]+)\/tweak$/);
