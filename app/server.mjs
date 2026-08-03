@@ -14,6 +14,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const STATE = path.join(ROOT, 'state');
 const CARDS = path.join(STATE, 'cards');
+const WORKFLOWS = path.join(ROOT, 'workflows');
 const PORT = Number(process.env.PORT || 4177);
 
 // state/ is gitignored (personal email data); recreate the skeleton so a fresh
@@ -374,6 +375,95 @@ async function aiRewrite(card, instruction) {
   return d;
 }
 
+// ---------- Workflows: the follow-up rules the sweep executes ----------
+// One markdown file per rule, frontmatter for the mechanics and prose for the
+// judgement. The sweep reads this directory every run, so an edit here takes
+// effect on the next sweep with nothing to restart or register.
+
+// README.md and the committed *.example.md templates are documentation — the
+// sweep never runs them, so the UI never lists them.
+function isWorkflowFile(f) {
+  return f.endsWith('.md') && f !== 'README.md' && !f.endsWith('.example.md');
+}
+
+// Enough of a YAML reader for this frontmatter: flat scalars, plus `>` folded
+// blocks for applies_to. `resources:` is a nested list the editor round-trips as
+// text — parsing it would only let the UI mangle it.
+function parseFrontmatter(text) {
+  const m = text.match(/^---\n([\s\S]*?)\n---/);
+  if (!m) return {};
+  const out = {};
+  const lines = m[1].split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    const kv = lines[i].match(/^([a-z_]+):\s*(.*)$/);
+    if (!kv) continue;
+    const [, key, raw] = kv;
+    if (raw === '>' || raw === '|') {
+      const folded = [];
+      while (i + 1 < lines.length && /^\s+\S/.test(lines[i + 1])) folded.push(lines[++i].trim());
+      out[key] = folded.join(' ');
+    } else if (raw !== '') {
+      out[key] = raw.replace(/\s+#.*$/, '').trim();
+    }
+  }
+  return out;
+}
+
+function readWorkflows() {
+  if (!fs.existsSync(WORKFLOWS)) return [];
+  return fs
+    .readdirSync(WORKFLOWS)
+    .filter(isWorkflowFile)
+    .sort()
+    .map((file) => {
+      const text = fs.readFileSync(path.join(WORKFLOWS, file), 'utf8');
+      const fm = parseFrontmatter(text);
+      return {
+        file,
+        name: fm.name || file.replace(/\.md$/, ''),
+        // a missing `enabled` counts as on, so existing workflows keep firing
+        enabled: fm.enabled !== 'false',
+        trigger: fm.trigger || '',
+        appliesTo: fm.applies_to || '',
+        silenceDays: fm.silence_days || '',
+        maxFollowups: fm.max_followups || '',
+        text,
+      };
+    });
+}
+
+// Only ever a file this directory already lists — the name never reaches the
+// filesystem as the client sent it, so there is no traversal to defend against.
+function workflowPath(file) {
+  return readWorkflows().some((w) => w.file === file) ? path.join(WORKFLOWS, file) : null;
+}
+
+// Flip `enabled:` in place rather than rewriting the frontmatter: the file is
+// the user's, and their comments and key order survive the toggle.
+function setEnabled(text, enabled) {
+  if (/^enabled:/m.test(text)) return text.replace(/^enabled:.*$/m, `enabled: ${enabled}`);
+  return text.replace(/^---\n/, `---\nenabled: ${enabled}\n`);
+}
+
+const WORKFLOW_TEMPLATE = (name) => `---
+name: ${name.replace(/-/g, '_')}
+enabled: true
+trigger: <the plain-English condition the sweep evaluates>
+silence_days: 3
+max_followups: 2
+applies_to: >
+  <who or what kind of thread — narrow this so it doesn't over-fire>
+---
+
+# ${name.replace(/-/g, ' ')}
+
+## What the draft must do
+- <the move this follow-up makes>
+
+## Never
+- <what would make this wrong>
+`;
+
 // ---------- Manual sweep: run the inbox-sweep skill headlessly ----------
 // The Sync button runs the same skill the 9am task runs, through the same
 // `claude` CLI login. The skill only reads Gmail and writes state files — it
@@ -587,6 +677,46 @@ const server = http.createServer(async (req, res) => {
       smtpReady: Boolean(env.GMAIL_USER && env.GMAIL_APP_PASSWORD),
     });
     return;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/workflows') {
+    return json(res, 200, { workflows: readWorkflows() });
+  }
+
+  // create: the slug is the filename, so it is built from scratch out of
+  // [a-z0-9-] rather than sanitised from whatever arrived
+  if (req.method === 'POST' && url.pathname === '/api/workflows') {
+    const { name } = await readBody(req).catch(() => ({}));
+    const slug = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+    if (!slug) return json(res, 400, { error: 'name a workflow, e.g. "unpaid invoice"' });
+    const file = `${slug}.md`;
+    if (fs.existsSync(path.join(WORKFLOWS, file))) return json(res, 409, { error: `${file} already exists` });
+    fs.mkdirSync(WORKFLOWS, { recursive: true });
+    fs.writeFileSync(path.join(WORKFLOWS, file), WORKFLOW_TEMPLATE(slug));
+    appendLog({ actor: 'user:ui', event: 'workflow created', detail: file });
+    return json(res, 200, { ok: true, file });
+  }
+
+  const wfMatch = url.pathname.match(/^\/api\/workflow\/([^/]+)$/);
+  if (req.method === 'POST' && wfMatch) {
+    const file = decodeURIComponent(wfMatch[1]);
+    const p = workflowPath(file);
+    if (!p) return json(res, 404, { error: 'no such workflow' });
+    const body = await readBody(req).catch(() => ({}));
+    let text = fs.readFileSync(p, 'utf8');
+    let event;
+    if (typeof body.text === 'string' && body.text.trim()) {
+      text = body.text;
+      event = 'workflow edited';
+    } else if (typeof body.enabled === 'boolean') {
+      text = setEnabled(text, body.enabled);
+      event = body.enabled ? 'workflow enabled' : 'workflow disabled';
+    } else {
+      return json(res, 400, { error: 'nothing to save' });
+    }
+    fs.writeFileSync(p, text);
+    appendLog({ actor: 'user:ui', event, detail: file });
+    return json(res, 200, { ok: true });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/sweep') {

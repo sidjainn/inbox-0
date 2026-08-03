@@ -99,6 +99,7 @@
 
   /* ---------- compose ---------- */
   #compose{display:flex;gap:8px;margin:18px 0 4px}
+  #compose[hidden]{display:none} /* display:flex would otherwise win over [hidden] */
   #compose input{
     flex:1;font-family:var(--serif);font-size:var(--t-small);color:var(--ink);background:var(--card);
     border:1px solid var(--line);border-radius:8px;padding:11px 13px;box-shadow:var(--shadow-1);
@@ -253,6 +254,24 @@
   .stamp.done,.stamp.skipped{color:var(--ink-faint)}
   .stamp.archive_queued,.stamp.archived{color:var(--warn)}
 
+  /* ---------- workflows ---------- */
+  .wf-new{display:flex;gap:8px;margin-bottom:20px}
+  .wf-new input{flex:1;font-family:var(--serif);font-size:var(--t-small);color:var(--ink);background:var(--card);
+    border:1px solid var(--line);border-radius:8px;padding:11px 13px;box-shadow:var(--shadow-1)}
+  .wf-new input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .wf-new input::placeholder{color:var(--ink-faint)}
+  .card.off{opacity:.6}
+  .card.off::before{background:var(--ink-faint)}
+  .card.off:hover{opacity:1}
+  .stamp.off{color:var(--ink-faint)}
+  .wf-meta{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint);margin-top:8px}
+  /* the file itself, edited as the file — frontmatter and prose together, since
+     the prose is where the judgement lives and no form could hold it */
+  .wf-edit{width:100%;margin-top:14px;min-height:340px;resize:vertical;font-family:var(--mono);
+    font-size:var(--t-mono);line-height:1.6;color:var(--ink);background:var(--card-2);
+    border:1px solid var(--line);border-radius:9px;padding:13px 15px;white-space:pre}
+  .wf-edit:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+
   footer{margin-top:52px;border-top:1px solid var(--line);padding-top:16px;
     font-family:var(--mono);font-size:var(--t-mono);line-height:1.95;color:var(--ink-faint)}
   footer code{color:var(--accent)}
@@ -404,6 +423,89 @@ async function sweep() {
   poll(true);
 }
 
+// ---------- workflows: the follow-up rules, edited in place ----------
+// Not card state, so they live outside the /api/state poll and are fetched when
+// the tab is opened or after a change.
+let workflows = null;
+let editingWf = null; // file open in the editor; a repaint while it's set would eat the typing
+let wfErr = '';
+
+async function loadWorkflows() {
+  const r = await fetch('/api/workflows').catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  workflows = out.workflows || [];
+  if (lastState) render(lastState); // refreshes the tab count
+  if (activeTab === 'workflows') renderWorkflows(true); // fresh data always repaints, editor or not
+}
+
+function workflowHtml(w) {
+  const editing = editingWf === w.file;
+  const cadence = [w.silenceDays && `fires after ${w.silenceDays}d quiet`, w.maxFollowups && `max ${w.maxFollowups}`]
+    .filter(Boolean).join(' · ');
+  return `
+  <article class="card ${w.enabled ? '' : 'off'}">
+    ${w.enabled ? '' : '<div class="stamp off">off</div>'}
+    <div class="card-top">
+      <span class="no">${esc(w.file)}</span>
+      <span class="tag">workflow</span>
+      <span class="when">${esc(cadence)}</span>
+    </div>
+    <div class="lead">${esc(w.name)}</div>
+    ${w.trigger ? `<div class="summary">${esc(w.trigger)}</div>` : ''}
+    ${w.appliesTo ? `<div class="wf-meta">applies to: ${esc(w.appliesTo)}</div>` : ''}
+    ${editing ? `<textarea class="wf-edit" data-wf-text="${esc(w.file)}" spellcheck="false">${esc(w.text)}</textarea>` : ''}
+    <div class="actions">
+      ${editing
+        ? `<button class="primary" data-wf-save="${esc(w.file)}">save</button>
+           <button data-wf-cancel="1">cancel</button>`
+        : `<button data-wf-edit="${esc(w.file)}">edit</button>
+           <button data-wf-toggle="${esc(w.file)}" data-enabled="${w.enabled}">${w.enabled ? 'disable' : 'enable'}</button>`}
+    </div>
+  </article>`;
+}
+
+// force: this repaint is the point (a save, a fresh fetch, opening the editor).
+// Without it the call is a background repaint and yields to an open editor.
+function renderWorkflows(force) {
+  if (editingWf && !force) return;
+  const list = workflows === null
+    ? '<div class="empty">loading…</div>'
+    : (workflows.length ? workflows.map(workflowHtml).join('')
+      : '<div class="empty">no workflows yet — name one above</div>');
+  $('#main').innerHTML = `
+    <div class="wf-new">
+      <input type="text" id="wf-name" placeholder='new workflow — "unpaid invoice"'>
+      <button id="wf-create">create</button>
+    </div>
+    ${wfErr ? `<div class="err">✕ ${esc(wfErr)}</div>` : ''}
+    ${list}`;
+}
+
+async function saveWorkflow(file, body) {
+  wfErr = '';
+  const r = await fetch(`/api/workflow/${encodeURIComponent(file)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok) wfErr = out.error || 'save failed';
+  editingWf = null;
+  loadWorkflows();
+}
+
+async function createWorkflow() {
+  const input = $('#wf-name');
+  const name = input?.value.trim();
+  if (!name) return;
+  wfErr = '';
+  const r = await fetch('/api/workflows', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+  }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok) { wfErr = out.error || 'could not create'; return loadWorkflows(); }
+  editingWf = out.file; // a fresh workflow is a template — open it for filling in
+  loadWorkflows();
+}
+
 const STAMPS = { sent: 'sent', done: 'done', skipped: 'skipped', archive_queued: 'queued', archived: 'archived' };
 
 // "Satvik Agarwal <satvik.agarwal@razorpay.com>" — the address is furniture on a
@@ -553,11 +655,16 @@ function render(state) {
   if (cards.length && todo === 0) $('#tally').innerHTML = `<b>✓ inbox swept — ${cards.length} handled</b>`;
   else $('#tally').textContent = `${todo} to do${cards.length ? ` · ${cards.length} total` : ''}`;
 
-  if (!TABS.some(t => t.key === activeTab)) activeTab = 'todo';
+  if (activeTab !== 'workflows' && !TABS.some(t => t.key === activeTab)) activeTab = 'todo';
   $('#tabs').innerHTML = TABS.map(t => {
     const n = cards.filter(t.match).length;
     return `<button class="tab ${t.key === activeTab ? 'active' : ''}" data-tab="${t.key}">${t.label}<span class="cnt">${n}</span></button>`;
-  }).join('');
+  }).join('') + `<button class="tab ${activeTab === 'workflows' ? 'active' : ''}" data-tab="workflows">Workflows<span class="cnt">${workflows ? workflows.length : '·'}</span></button>`;
+
+  // the workflows tab is the rules, not the mail: the compose box and the card
+  // list have nothing to say there
+  $('#compose').hidden = activeTab === 'workflows';
+  if (activeTab === 'workflows') { renderWorkflows(); return; }
 
   const tab = TABS.find(t => t.key === activeTab);
   const list = cards.filter(tab.match).sort((a, b) => new Date(b.date) - new Date(a.date)); // newest first
@@ -641,7 +748,26 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('#compose-btn')) return compose();
   if (e.target.closest('#sweep-btn')) return sweep();
   const tab = e.target.closest('button[data-tab]');
-  if (tab) { activeTab = tab.dataset.tab; if (lastState) render(lastState); return; }
+  if (tab) {
+    activeTab = tab.dataset.tab;
+    editingWf = null;
+    if (activeTab === 'workflows' && workflows === null) loadWorkflows();
+    if (lastState) render(lastState);
+    return;
+  }
+  if (e.target.closest('#wf-create')) return createWorkflow();
+  const wfEdit = e.target.closest('button[data-wf-edit]');
+  if (wfEdit) { editingWf = wfEdit.dataset.wfEdit; renderWorkflows(true); return; }
+  const wfCancel = e.target.closest('button[data-wf-cancel]');
+  if (wfCancel) { editingWf = null; renderWorkflows(true); return; }
+  const wfSave = e.target.closest('button[data-wf-save]');
+  if (wfSave) {
+    const file = wfSave.dataset.wfSave;
+    const text = document.querySelector(`[data-wf-text="${file}"]`)?.value;
+    return saveWorkflow(file, { text });
+  }
+  const wfToggle = e.target.closest('button[data-wf-toggle]');
+  if (wfToggle) return saveWorkflow(wfToggle.dataset.wfToggle, { enabled: wfToggle.dataset.enabled !== 'true' });
   const btn = e.target.closest('button[data-act]');
   if (btn) return act(btn.dataset.card, btn.dataset.act, btn);
   const tw = e.target.closest('button[data-tweak]');
@@ -651,6 +777,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches('[data-tweak-input]')) tweak(e.target.dataset.tweakInput);
   if (e.key === 'Enter' && e.target.id === 'compose-input') compose();
+  if (e.key === 'Enter' && e.target.id === 'wf-name') createWorkflow();
   if (e.key === 'Enter' && e.target.matches('input.recip')) e.target.blur(); // blur → focusout saves
 });
 
