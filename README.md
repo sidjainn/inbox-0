@@ -146,6 +146,7 @@ A few plain-markdown files decide how good the drafts are. All are read fresh on
 
 The follow-up rules are also editable in the app — the **Workflows** tab lists each live rule with its trigger and cadence, and gives it three verbs:
 
+- **rewrite** — the draft cards' tweak box, pointed at a rule: *"wait a week, not 3 days"*, *"only for investors"*, *"one nudge, then stop"*. The whole file comes back rewritten, so the frontmatter and the prose move together. A reply that isn't a valid workflow file is rejected rather than written, and a rewrite lands you in the editor to read before it fires.
 - **edit** — the raw markdown file, frontmatter and prose together. It isn't a form: the prose under the frontmatter is where the judgement lives, and a set of inputs couldn't hold it.
 - **disable / enable** — flips `enabled:` in place, leaving your comments and key order alone. The rule stops firing; the file and your tuning stay.
 - **create** — writes a new `workflows/<slug>.md` from the template and opens it for filling in.
