@@ -13,7 +13,8 @@ Claude-native inbox app. Claude does the reading/triage/drafting and mutates sta
 | `context/people.md` | Per-correspondent register and open threads |
 | `state/cards/card-NN.json` | One card per file — the source of truth the UI renders |
 | `state/sweep.json`, `state/log.jsonl` | Sweep metadata; append-only audit log (`{ts, actor, event, …}`, actors `claude`/`user:ui`/`server`/`prune`) |
-| `app/server.mjs` | UI on :4177, card actions, SMTP send, IMAP archive + reply-threading lookup |
+| `state/setup.json` | What the setup screen has checked and armed — connector probe result, sending check, daily schedule, dismissal |
+| `app/server.mjs` | UI on :4177, card actions, SMTP send, IMAP archive + reply-threading lookup, the setup checks and the daily timer |
 | `app/prune.mjs` | Deletes cards cleared more than 7 days ago |
 | `.env` | Gmail app password + display name (user-managed; never read it aloud, never commit) |
 
@@ -23,7 +24,13 @@ Claude-native inbox app. Claude does the reading/triage/drafting and mutates sta
 
 Say "run a sweep" / "sweep again" → invoke the **`inbox-sweep` skill** and follow it. Start the server first if needed (`preview_start` name `inbox-sweep`, http://localhost:4177).
 
-The UI's **Sync now** button runs the same skill headlessly (`POST /api/sweep` → `claude -p` with a read-only Gmail/Calendar allow-list). Same state files, so a sweep may already be in flight when the user asks for one — check `sweepRun` in `/api/state` before starting a second.
+The UI's **Sync now** button runs the same skill headlessly (`POST /api/sweep` → `claude -p` with a read-only Gmail/Calendar allow-list). Same state files, so a sweep may already be in flight when the user asks for one — check `sweepRun` in `/api/state` before starting a second. The **daily routine** on the Setup tab fires that same path on a server timer, so a scheduled run can be in flight too.
+
+## Setting up
+
+A new install lands on the **Setup** tab, which checks what it claims: the connector probe, the voice pass and the sending check each make the real call rather than reporting a setting. Two of its buttons shell out to `claude -p` the way Sync now does, each with its own narrow allow-list (`/api/setup/connectors`, `/api/setup/voice`).
+
+Keep the split it's built on: **Claude does the work, the user grants what only they can grant.** A step that needs a connector approved or an app password created gets instructions and a button that verifies the result — never a checkbox the user ticks to say they did it. If you add a step, it has to be able to prove itself.
 
 ## Chat commands to honor
 
