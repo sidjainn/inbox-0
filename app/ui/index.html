@@ -89,12 +89,12 @@
   #sweep-btn{padding:5px 11px}
   #sweep-err{font-family:var(--mono);font-size:var(--t-mono);color:var(--accent);min-height:15px;margin-top:6px}
 
-  /* Theme switch. Fixed, not absolute: as a body child it used to scroll off
-     with the masthead, so the control vanished as soon as you reached the cards.
-     Sits above the sticky tab bar (z-index 20), and the right offset keeps it
-     tucked against the content column instead of the far window edge. */
-  .theme{position:fixed;top:16px;right:max(16px, calc(50vw - 420px + 16px));z-index:30;
-    display:flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:999px;
+  /* Theme switch. Rides the wordmark row: it was fixed against the right edge,
+     which put it on top of the sticky tab bar as soon as a tab reached that
+     edge. It's a set-once control, so scrolling away with the masthead costs
+     nothing and the tab bar gets its full width back. */
+  .masthead-top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+  .theme{display:flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:999px;
     background:color-mix(in srgb, var(--card) 90%, transparent);
     backdrop-filter:blur(10px) saturate(1.1);box-shadow:var(--shadow-1)}
   .theme button{
@@ -102,8 +102,6 @@
     font-size:var(--t-mono);color:var(--ink-faint);transition:background .18s,color .18s}
   .theme button:hover{color:var(--ink)}
   .theme button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
-  /* narrow screens: the tab bar fills that top-right corner, so move out of its way */
-  @media (max-width:640px){ .theme{top:auto;bottom:16px;right:16px} }
 
   /* send state rides on the synced line — it's one more fact about the page's
      readiness, not a banner worth its own block */
@@ -140,9 +138,6 @@
   /* the card filters are one set; workflows is a different surface, so it sits
      apart at the far end rather than reading as a sixth status */
   .tab[data-tab="workflows"]{margin-left:auto}
-  /* the theme switch is fixed against the same right edge and sits above this
-     bar; once a tab reaches that edge, the sticky bar slides under it */
-  @media (min-width:641px){ #tabs{padding-right:104px} }
 
   /* ---------- card ---------- */
   .card{position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px;
@@ -317,13 +312,15 @@
 </style>
 </head>
 <body>
-<div class="theme" role="group" aria-label="Colour theme">
-  <button data-theme-set="light" title="Light" aria-pressed="false">☀</button>
-  <button data-theme-set="system" title="Match system" aria-pressed="true">◐</button>
-  <button data-theme-set="dark" title="Dark" aria-pressed="false">☾</button>
-</div>
 <header>
-  <h3 class="kicker">AI Email Manager</h3>
+  <div class="masthead-top">
+    <h3 class="kicker">AI Email Manager</h3>
+    <div class="theme" role="group" aria-label="Colour theme">
+      <button data-theme-set="light" title="Light" aria-pressed="false">☀</button>
+      <button data-theme-set="system" title="Match system" aria-pressed="true">◐</button>
+      <button data-theme-set="dark" title="Dark" aria-pressed="false">☾</button>
+    </div>
+  </div>
   <div class="masthead-meta">
     <span class="date" id="date"></span>
     <button id="sweep-btn">sync now</button>
