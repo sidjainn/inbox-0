@@ -751,6 +751,43 @@ const VOICE_PROMPT = [
   'Finish with one line saying how many sent emails you read and anything you could not tell from them.',
 ].join('\n');
 
+// ---------- the daily routine ----------
+// One timer in the server the user is already running, firing exactly what Sync
+// now fires. It only runs while the server is up, which the UI says plainly — a
+// routine that quietly didn't run is worse than no routine at all.
+
+let scheduleTimer = null;
+
+function nextRunAt(time, from = new Date()) {
+  const [h, m] = String(time).split(':').map(Number);
+  const next = new Date(from);
+  next.setHours(h, m, 0, 0);
+  if (next <= from) next.setDate(next.getDate() + 1);
+  return next;
+}
+
+// Re-armed after every firing and on every change, so there is only ever one
+// pending timer. Returns when it will next fire, for the UI to show.
+function armSchedule() {
+  clearTimeout(scheduleTimer);
+  scheduleTimer = null;
+  const s = readSetup().schedule;
+  if (!s?.enabled || !/^([01]?\d|2[0-3]):[0-5]\d$/.test(s.time || '')) return null;
+  const at = nextRunAt(s.time);
+  scheduleTimer = setTimeout(() => {
+    scheduleTimer = null;
+    if (sweepRun?.running) {
+      appendLog({ actor: 'server', event: 'daily sweep skipped', detail: 'a sweep was already running' });
+    } else {
+      appendLog({ actor: 'server', event: 'daily sweep started', detail: `scheduled ${s.time}` });
+      startSweep();
+    }
+    writeSetup({ schedule: { ...readSetup().schedule, lastRun: new Date().toISOString() } });
+    armSchedule();
+  }, at - Date.now());
+  return at.toISOString();
+}
+
 // Gmail's refusals name the protocol, not the fix. Say the fix.
 function credentialHint(e) {
   const m = String(e?.message || e);
@@ -788,6 +825,12 @@ function setupStatus() {
       user: env.GMAIL_USER || null,
       fromName: env.GMAIL_FROM_NAME || null,
       ...(s.sending || null),
+    },
+    schedule: {
+      enabled: Boolean(s.schedule?.enabled),
+      time: s.schedule?.time || '09:00',
+      lastRun: s.schedule?.lastRun || null,
+      nextRun: scheduleTimer ? nextRunAt(s.schedule.time).toISOString() : null,
     },
     workflows: { count: live.length, enabled: live.filter((w) => w.enabled).length },
     // nothing has ever been swept here, so the setup screen may open itself.
@@ -1097,6 +1140,20 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, { ok: true, sending });
   }
 
+  if (req.method === 'POST' && url.pathname === '/api/setup/schedule') {
+    const { enabled, time } = await readBody(req).catch(() => ({}));
+    const current = readSetup().schedule || {};
+    const at = /^([01]?\d|2[0-3]):[0-5]\d$/.test(String(time || '')) ? String(time) : (current.time || '09:00');
+    writeSetup({ schedule: { ...current, enabled: Boolean(enabled), time: at } });
+    const nextRun = armSchedule();
+    appendLog({
+      actor: 'user:ui',
+      event: enabled ? 'daily sweep scheduled' : 'daily sweep switched off',
+      detail: enabled ? `${at} daily` : undefined,
+    });
+    return json(res, 200, { ok: true, nextRun });
+  }
+
   // "I'll do the rest later" — stops the screen opening itself, nothing else.
   if (req.method === 'POST' && url.pathname === '/api/setup/dismiss') {
     const { dismissed } = await readBody(req).catch(() => ({}));
@@ -1284,4 +1341,9 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   appendLog({ actor: 'server', event: 'server started', detail: `port ${PORT}` });
   console.log(`inbox-sweep on http://localhost:${PORT}`);
+  // A routine set up before the last restart is still set up. Nothing is run to
+  // catch up a slot missed while the server was down: the user asked for a sweep
+  // at 9am, not for one the moment they open their laptop at midnight.
+  const next = armSchedule();
+  if (next) console.log(`daily sweep armed — next run ${new Date(next).toLocaleString()}`);
 });
