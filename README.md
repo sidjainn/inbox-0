@@ -147,8 +147,8 @@ A few plain-markdown files decide how good the drafts are. All are read fresh on
 The follow-up rules are also editable in the app — the **Workflows** tab lists each live rule with its trigger and cadence, and gives it three verbs:
 
 - **rewrite** — the draft cards' tweak box, pointed at a rule: *"wait a week, not 3 days"*, *"only for investors"*, *"one nudge, then stop"*. The whole file comes back rewritten, so the frontmatter and the prose move together. A reply that isn't a valid workflow file is rejected rather than written, and a rewrite lands you in the editor to read before it fires.
-- **edit** — the raw markdown file, frontmatter and prose together. It isn't a form: the prose under the frontmatter is where the judgement lives, and a set of inputs couldn't hold it.
-- **disable / enable** — flips `enabled:` in place, leaving your comments and key order alone. The rule stops firing; the file and your tuning stay.
+- **edit** (✎) — frontmatter as a small form, prose rendered and edited as prose. No `---` or `##` to read past. Keys the form doesn't model — `resources`, and its Drive ids — are patched around and come through untouched; `</>` switches to the raw file mid-edit and back.
+- **the switch** — flips `enabled:` in place, leaving your comments and key order alone. The rule stops firing; the file and your tuning stay. Switched-off workflows sit under their own heading at the bottom of the tab.
 - **create** — writes a new `workflows/<slug>.md` from the template and opens it for filling in.
 
 `README.md` and the committed `*.example.md` templates aren't listed: the sweep never runs them. Every change lands in `log.jsonl` like any other mutation.
