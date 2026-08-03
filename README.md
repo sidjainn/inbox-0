@@ -109,7 +109,13 @@ Hit **compose** and you get a card like any other — summary, proposed action, 
 
 A scheduled task (`inbox-sweep-daily`) runs the whole thing every morning, so cards are waiting before you open the page. It runs while the Claude app is open; if it was closed at 9am, it runs on next launch. Click **Run now** once so it pre-approves the Gmail + Calendar connectors, otherwise the first scheduled run pauses on permission prompts.
 
-The canonical procedure lives in [`.claude/skills/inbox-sweep/SKILL.md`](.claude/skills/inbox-sweep/SKILL.md) — the scheduled task and manual sweeps both run it.
+### Or hit Sync now
+
+**Sync now**, next to the tally in the masthead, runs a sweep on demand — same skill, same procedure, no chat required. The server shells out to `claude -p` with a narrow tool allow-list: Gmail and Calendar **reads**, writes confined to `state/`, `voice/` and `context/`, and the only shell command it may run is `node app/prune.mjs`. Nothing in an email can talk it into more than that.
+
+The button reads **sweeping…** until the run ends, and that state lives on the server — reload the page and it's still sweeping. Cards appear as they're written. A run takes a few minutes; a second click while one is in flight is refused rather than queued. If the sweep fails, the reason appears under the masthead.
+
+The canonical procedure lives in [`.claude/skills/inbox-sweep/SKILL.md`](.claude/skills/inbox-sweep/SKILL.md) — the scheduled task, the Sync button, and manual sweeps all run it.
 
 ---
 

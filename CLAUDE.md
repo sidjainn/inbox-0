@@ -23,6 +23,8 @@ Claude-native inbox app. Claude does the reading/triage/drafting and mutates sta
 
 Say "run a sweep" / "sweep again" → invoke the **`inbox-sweep` skill** and follow it. Start the server first if needed (`preview_start` name `inbox-sweep`, http://localhost:4177).
 
+The UI's **Sync now** button runs the same skill headlessly (`POST /api/sweep` → `claude -p` with a read-only Gmail/Calendar allow-list). Same state files, so a sweep may already be in flight when the user asks for one — check `sweepRun` in `/api/state` before starting a second.
+
 ## Chat commands to honor
 
 - `card N: <instruction>` — rewrite that card's draft per instruction (keep voice.md + context), bump history, log. The card UI has its own ai-tweak box that shells out to `claude -p`; both paths land in the same state files.
