@@ -22,7 +22,6 @@
     --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
     /* One scale. Every rule below picks a step; none invents its own size. */
     --t-micro:10.5px; --t-mono:12px; --t-small:14px; --t-body:16.5px; --t-lead:21px;
-    --t-display:clamp(44px,8.4vw,68px);
     /* Tracking is a function of size: tight display, wide only when uppercase. */
     --track-tight:-.022em; --track-caps:.16em; --track-wide:.08em;
   }
@@ -67,11 +66,7 @@
   /* ---------- masthead ---------- */
   header{padding-bottom:20px;margin-bottom:6px;border-bottom:1px solid var(--line)}
   .kicker{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;color:var(--accent)}
-  h1{
-    font-family:var(--serif); font-size:var(--t-display); font-weight:800;
-    letter-spacing:var(--track-tight); line-height:.94; margin:8px 0 12px;
-  }
-  .masthead-meta{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px}
+  .masthead-meta{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px;margin-top:10px}
   .masthead-meta .date{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint)}
   .tally{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-soft)}
   .tally b{color:var(--accent)}
@@ -280,7 +275,6 @@
 </div>
 <header>
   <div class="kicker">claude native · inbox triage</div>
-  <h1>Inbox Sweep</h1>
   <div class="masthead-meta">
     <span class="date" id="date"></span>
     <span class="right">
