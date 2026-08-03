@@ -320,6 +320,18 @@
   .guide li{margin:5px 0}
   .guide b{color:var(--ink);font-weight:600}
   .guide code{font-family:var(--mono);font-size:.9em;background:var(--card-2);padding:1px 5px;border-radius:4px;color:var(--ink)}
+  /* The app password, typed here instead of into a file the user has to find.
+     Same grid as a workflow's fields — this is a form on a card, not a dialog. */
+  .creds{display:grid;grid-template-columns:auto 1fr;gap:9px 12px;align-items:center;margin-top:16px}
+  .creds label{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);
+    text-transform:uppercase;color:var(--ink-faint);white-space:nowrap}
+  .creds input{width:100%;font-family:var(--mono);font-size:var(--t-small);color:var(--ink);background:var(--card);
+    border:1px solid var(--line);border-radius:7px;padding:9px 11px;transition:border-color .18s,box-shadow .18s}
+  .creds input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .creds input::placeholder{color:var(--ink-faint);opacity:.8;font-family:var(--serif)}
+  /* the concealed value: dots at the size the real thing would be */
+  .masked{font-family:var(--mono);letter-spacing:.12em;color:var(--ink)}
+  #cred-err:empty{display:none}
   .step .actions{margin-top:15px;align-items:center}
   /* the aside under a control: what it costs, what it needs, what it won't do */
   .note{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint);margin-top:11px;line-height:1.6}
@@ -600,12 +612,19 @@ let setup = null;
 let lastSetupPayload = '';
 let setupOpened = false; // the screen has had its one chance to open itself
 let setupErr = '';
+let editingCreds = false; // the app password form is open over the concealed line
+let credBusy = '';        // label while a step-3 request is in flight — rendered, so repaints keep it
+let credErr = '';
 
 async function loadSetup(force) {
   const r = await fetch('/api/setup').catch(() => null);
   if (!r || !r.ok) return;
   const text = await r.text();
   const first = !setup;
+  // never repaint over a password being typed — an unrelated job finishing
+  // elsewhere on the screen would otherwise empty the field mid-paste. Left
+  // unrecorded, so the next poll paints it as soon as the field is done with.
+  if (!force && document.activeElement?.closest?.('.creds')) return;
   // repaint only on change, so a poll can't eat the time field mid-edit
   if (!force && text === lastSetupPayload) return;
   lastSetupPayload = text;
@@ -726,25 +745,49 @@ function voiceStep() {
 function sendingStep() {
   const s = setup.sending || {};
   const both = s.smtp === 'ok' && s.imap === 'ok';
-  const state = both ? 'ok' : (s.configured ? 'todo' : 'opt');
+  const state = credBusy ? 'busy' : (both ? 'ok' : (s.configured ? 'todo' : 'opt'));
+  // saved and working collapses to the concealed line; anything else shows the
+  // form, because anything else is a password that needs typing or replacing
+  const form = !s.configured || editingCreds;
+  // a check in flight says so on the row it will answer, rather than leaving the
+  // last answer — or "not checked yet" — standing as if it were current
+  const line = (value) => (credBusy ? 'checking…' : (value || 'not checked yet'));
+  const dot = (value) => (credBusy ? 'wait' : (value === 'ok' ? 'yes' : 'no'));
   return stepHtml(3, 'sending & archiving', state, `
-    <div class="why">Claude's Gmail connector <b>cannot send mail</b> — that's deliberate, and it's why nothing leaves without your click. The app sends instead: one Gmail app password powers the <b>Send</b> button (SMTP) and <b>Archive</b> (IMAP). You create it and paste it in yourself — Claude never reads <code>.env</code>.</div>
+    <div class="why">Claude's Gmail connector <b>cannot send mail</b> — that's deliberate, and it's why nothing leaves without your click. The app sends instead: one Gmail app password powers the <b>Send</b> button (SMTP) and <b>Archive</b> (IMAP). Only you can create that password; paste it below and the app stores it in <code>.env</code> and checks it against Gmail on the spot.</div>
+    ${form ? `
     <ol class="guide">
       <li>Google Account → <b>Security</b> → 2-Step Verification → <b>App passwords</b>. Create one called <code>inbox-sweep</code> and copy the 16 characters.</li>
       <li>Gmail → Settings → <b>Forwarding and POP/IMAP</b> → <b>Enable IMAP</b>. Archive needs it; Send works without.</li>
-      <li>In the project folder: <code>cp .env.example .env</code>, then put your address in <code>GMAIL_USER</code>, the app password in <code>GMAIL_APP_PASSWORD</code>, and your name in <code>GMAIL_FROM_NAME</code>.</li>
-      <li><b>Restart the server</b> — <code>.env</code> is read on each action, but restarting is the honest way to be sure — then verify below.</li>
     </ol>
-    ${s.checkedAt ? `<div class="checks">
-      <div class="check" data-ok="${s.smtp === 'ok' ? 'yes' : 'no'}"><span class="dot"></span><span class="what">send · SMTP</span>
-        <span class="said">${esc(s.smtp)}${s.smtp === 'ok' ? ` <span class="need">· as ${esc(s.checkedUser || '')}</span>` : ''}</span></div>
-      <div class="check" data-ok="${s.imap === 'ok' ? 'yes' : 'no'}"><span class="dot"></span><span class="what">archive · IMAP</span>
-        <span class="said">${esc(s.imap)}</span></div>
-    </div>` : ''}
+
+    <div class="creds">
+      <label for="cred-user">gmail address</label>
+      <input type="email" id="cred-user" value="${esc(s.user || '')}" placeholder="you@gmail.com" spellcheck="false" autocomplete="off">
+      <label for="cred-pass">app password</label>
+      <input type="password" id="cred-pass" placeholder="the 16 characters — spaces are fine" autocomplete="new-password" spellcheck="false">
+      <label for="cred-name">from name</label>
+      <input type="text" id="cred-name" value="${esc(s.fromName || '')}" placeholder="the name recipients see" spellcheck="false" autocomplete="off">
+    </div>` : `
+    <div class="checks">
+      <div class="check" data-ok="yes"><span class="dot"></span><span class="what">app password</span>
+        <span class="said"><span class="masked">${esc(s.masked || '')}</span> <span class="need">· in .env, chmod 600, gitignored</span></span></div>
+      <div class="check" data-ok="${dot(s.smtp)}"><span class="dot"></span><span class="what">send · SMTP</span>
+        <span class="said">${esc(line(s.smtp))}${!credBusy && s.smtp === 'ok' ? ` <span class="need">· as ${esc(s.checkedUser || s.user || '')}</span>` : ''}</span></div>
+      <div class="check" data-ok="${dot(s.imap)}"><span class="dot"></span><span class="what">archive · IMAP</span>
+        <span class="said">${esc(line(s.imap))}</span></div>
+    </div>`}
     <div class="actions">
-      <button class="${both ? '' : 'primary'}" data-setup-send>${s.checkedAt ? 'verify again' : 'verify it works'}</button>
-      <span class="note">${s.configured ? `.env found${s.checkedAt ? ` · checked ${whenAgo(s.checkedAt)}` : ''}` : 'no .env yet'}</span>
+      ${form
+        ? `<button class="primary ${credBusy ? 'working' : ''}" data-setup-creds ${credBusy ? 'disabled' : ''}>${esc(credBusy || 'save and verify')}</button>
+           ${s.configured ? `<button data-setup-creds-cancel ${credBusy ? 'disabled' : ''}>cancel</button>` : ''}`
+        : `<button class="${both ? '' : 'primary'} ${credBusy ? 'working' : ''}" data-setup-send ${credBusy ? 'disabled' : ''}>${esc(credBusy || 'verify again')}</button>
+           <button data-setup-creds-edit ${credBusy ? 'disabled' : ''}>replace it</button>
+           <button data-setup-creds-clear ${credBusy ? 'disabled' : ''}>forget it</button>`}
+      ${s.checkedAt && !form && !credBusy ? `<span class="note">checked ${esc(whenAgo(s.checkedAt))}</span>` : ''}
     </div>
+    <div class="err" id="cred-err">${esc(credErr)}</div>
+    <div class="note">It's written to <code>.env</code> in this folder and read straight from there on the next send — nothing to restart. Claude never reads that file; only the server does, to talk to Gmail.</div>
     <div class="note">Skippable. Without it Send is disabled and Archive queues instead — say <i>approve card N</i> or <i>apply archives</i> in chat and Claude does it through Gmail.</div>`);
 }
 
@@ -807,6 +850,30 @@ function setupHtml() {
       ? '<span>this page stays in the Setup tab</span>'
       : '<button data-setup-dismiss>don\'t open this for me again</button>'}
   </div>`;
+}
+
+// Saving carries a secret, and verifying takes two TLS round trips to Gmail —
+// so this is both the one request in the app that must not be logged or echoed
+// back, and one slow enough that a background poll will repaint over it. The
+// busy label is therefore state the step renders from, not a class on a button
+// the next repaint would throw away.
+async function sendingAction(url, body, label) {
+  credBusy = label;
+  credErr = '';
+  // .env lands before the Gmail check comes back, so a poll mid-request would
+  // otherwise see a configured install and collapse the form out from under the
+  // save that is still running. It closes when the check answers, not before.
+  if (body?.password) editingCreds = true;
+  if (activeTab === 'setup') $('#main').innerHTML = setupHtml();
+  const r = await fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
+  }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  credBusy = '';
+  if (!r || !r.ok) credErr = out.error || 'that did not go through';
+  else if (body?.password) editingCreds = false; // saved and checked — collapse to the concealed line
+  lastSetupPayload = ''; // repaint even if the server's answer is unchanged: the busy label has to come off
+  loadSetup(true);
 }
 
 async function setupPost(pathname, body, btn) {
@@ -1487,11 +1554,20 @@ document.addEventListener('click', (e) => {
   const setupVoice = e.target.closest('button[data-setup-voice]');
   if (setupVoice) return setupPost('/api/setup/voice', {}, setupVoice);
   const setupSend = e.target.closest('button[data-setup-send]');
-  if (setupSend) {
-    // two TLS round trips to Gmail — slow enough to need the spinner, and the
-    // repaint at the end drops it with the old DOM
-    setupSend.textContent = 'verifying…';
-    return setupPost('/api/setup/sending', {}, setupSend);
+  if (setupSend) return sendingAction('/api/setup/sending', null, 'verifying…');
+  const credsEdit = e.target.closest('button[data-setup-creds-edit]');
+  if (credsEdit) { editingCreds = true; credErr = ''; $('#main').innerHTML = setupHtml(); $('#cred-pass')?.focus(); return; }
+  const credsCancel = e.target.closest('button[data-setup-creds-cancel]');
+  if (credsCancel) { editingCreds = false; credErr = ''; $('#main').innerHTML = setupHtml(); return; }
+  const credsClear = e.target.closest('button[data-setup-creds-clear]');
+  if (credsClear) return sendingAction('/api/setup/credentials', { clear: true }, 'forgetting…');
+  const credsSave = e.target.closest('button[data-setup-creds]');
+  if (credsSave) {
+    return sendingAction('/api/setup/credentials', {
+      user: $('#cred-user')?.value,
+      password: $('#cred-pass')?.value,
+      fromName: $('#cred-name')?.value,
+    }, 'saving and checking…');
   }
   const setupSched = e.target.closest('button[data-setup-schedule]');
   if (setupSched) return setupPost('/api/setup/schedule', { enabled: true, time: $('#setup-time')?.value }, setupSched);
@@ -1542,6 +1618,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'wf-name') createFromInput();
   if (e.key === 'Enter' && e.target.matches('[data-wf-tweak-input]')) tweakWorkflow(e.target.dataset.wfTweakInput);
   if (e.key === 'Enter' && e.target.matches('input.recip')) e.target.blur(); // blur → focusout saves
+  if (e.key === 'Enter' && e.target.closest('.creds')) $('[data-setup-creds]')?.click();
 });
 
 // keep the gutter counting the lines the textarea actually holds…

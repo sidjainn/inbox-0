@@ -33,6 +33,23 @@ function loadEnv() {
   return env;
 }
 
+// Patch keys in place rather than rewriting the file: .env is the user's, and
+// may hold their own comments and keys this app knows nothing about. An empty
+// value clears a key, since loadEnv already treats blank as unset.
+function writeEnv(patch) {
+  const p = path.join(ROOT, '.env');
+  let text = fs.existsSync(p)
+    ? fs.readFileSync(p, 'utf8')
+    : '# Written by the setup screen. Secrets — never commit; .gitignore covers it.\n';
+  for (const [key, value] of Object.entries(patch)) {
+    const re = new RegExp(`^\\s*${key}\\s*=.*$`, 'm');
+    if (re.test(text)) text = text.replace(re, `${key}=${value}`);
+    else text = (text && !text.endsWith('\n') ? `${text}\n` : text) + `${key}=${value}\n`;
+  }
+  fs.writeFileSync(p, text, { mode: 0o600 });
+  fs.chmodSync(p, 0o600); // mode above only applies when the file is created
+}
+
 function appendLog(entry) {
   fs.appendFileSync(
     path.join(STATE, 'log.jsonl'),
@@ -872,6 +889,14 @@ const UNSCHEDULE_PROMPT = [
   'Output ONLY a JSON object, no prose and no code fences: {"ok": true or false, "note": "one line"}',
 ].join('\n');
 
+// The shape, never the secret. Google issues these as four groups of four, so
+// the grouping is the only thing about the stored value worth putting on screen
+// — that it is there, and that it is the right size. Which password it is gets
+// answered by the check, which is a better answer than any prefix of it.
+function maskSecret(value) {
+  return ('•'.repeat(value.replace(/\s+/g, '').length).match(/.{1,4}/g) || []).join(' ');
+}
+
 // Gmail's refusals name the protocol, not the fix. Say the fix.
 function credentialHint(e) {
   const m = String(e?.message || e);
@@ -883,6 +908,22 @@ function credentialHint(e) {
   }
   if (/timeout|ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN/i.test(m)) return 'could not reach Gmail — check the network';
   return m.replace(/\s+/g, ' ').trim().slice(0, 160);
+}
+
+// Both halves are checked even when the first fails: SMTP alone still enables
+// Send, and knowing which one is broken is the whole value of the check.
+async function verifySending(env) {
+  const pass = env.GMAIL_APP_PASSWORD.replace(/\s+/g, '');
+  const sending = { checkedAt: new Date().toISOString(), checkedUser: env.GMAIL_USER, smtp: 'ok', imap: 'ok' };
+  // in parallel: two independent connections, and either can sit on its own
+  // timeout for 20s+ when Gmail is unreachable
+  await Promise.all([
+    smtpVerify({ user: env.GMAIL_USER, pass }).catch((e) => { sending.smtp = credentialHint(e); }),
+    imapVerify({ user: env.GMAIL_USER, pass }).catch((e) => { sending.imap = credentialHint(e); }),
+  ]);
+  writeSetup({ sending });
+  appendLog({ actor: 'user:ui', event: 'sending checked', detail: `smtp ${sending.smtp} · imap ${sending.imap}` });
+  return sending;
 }
 
 function setupStatus() {
@@ -908,6 +949,7 @@ function setupStatus() {
       configured: Boolean(env.GMAIL_USER && env.GMAIL_APP_PASSWORD),
       user: env.GMAIL_USER || null,
       fromName: env.GMAIL_FROM_NAME || null,
+      masked: env.GMAIL_APP_PASSWORD ? maskSecret(env.GMAIL_APP_PASSWORD) : null,
       ...(s.sending || null),
     },
     schedule: {
@@ -1238,24 +1280,43 @@ const server = http.createServer(async (req, res) => {
     return json(res, 202, { ok: true });
   }
 
-  // Both halves are checked even when the first fails: SMTP alone still enables
-  // Send, and knowing which one is broken is the whole value of the check.
   if (req.method === 'POST' && url.pathname === '/api/setup/sending') {
     const env = loadEnv();
     if (!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD) {
-      return json(res, 400, { error: 'no .env yet — copy .env.example to .env, paste the app password in, and restart the server' });
+      return json(res, 400, { error: 'no app password saved yet' });
     }
-    const pass = env.GMAIL_APP_PASSWORD.replace(/\s+/g, '');
-    const sending = { checkedAt: new Date().toISOString(), checkedUser: env.GMAIL_USER, smtp: 'ok', imap: 'ok' };
-    // in parallel: two independent connections, and either can sit on its own
-    // timeout for 20s+ when Gmail is unreachable
-    await Promise.all([
-      smtpVerify({ user: env.GMAIL_USER, pass }).catch((e) => { sending.smtp = credentialHint(e); }),
-      imapVerify({ user: env.GMAIL_USER, pass }).catch((e) => { sending.imap = credentialHint(e); }),
-    ]);
-    writeSetup({ sending });
-    appendLog({ actor: 'user:ui', event: 'sending checked', detail: `smtp ${sending.smtp} · imap ${sending.imap}` });
-    return json(res, 200, { ok: true, sending });
+    return json(res, 200, { ok: true, sending: await verifySending(env) });
+  }
+
+  // The password goes in here rather than into a text file the user has to find,
+  // and is checked against Gmail in the same request — a credential this app
+  // stored and never tried is exactly the kind of setup that looks finished and
+  // isn't. It is written to .env and nowhere else: not to state/, not to the log,
+  // and it is never sent back to the browser.
+  if (req.method === 'POST' && url.pathname === '/api/setup/credentials') {
+    const body = await readBody(req).catch(() => ({}));
+
+    if (body.clear) {
+      writeEnv({ GMAIL_USER: '', GMAIL_APP_PASSWORD: '' });
+      writeSetup({ sending: null });
+      appendLog({ actor: 'user:ui', event: 'app password removed' });
+      return json(res, 200, { ok: true });
+    }
+
+    const user = String(body.user || '').trim();
+    // Google shows the app password in four groups; the spaces are presentation
+    const password = String(body.password || '').replace(/\s+/g, '');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(user)) return json(res, 400, { error: 'that does not look like an email address' });
+    if (!password) return json(res, 400, { error: 'paste the app password' });
+
+    writeEnv({
+      GMAIL_USER: user,
+      GMAIL_APP_PASSWORD: password,
+      ...(body.fromName === undefined ? {} : { GMAIL_FROM_NAME: String(body.fromName).trim() }),
+    });
+    // the address, never the password — and the log is a file like any other
+    appendLog({ actor: 'user:ui', event: 'app password saved', detail: user });
+    return json(res, 200, { ok: true, sending: await verifySending(loadEnv()) });
   }
 
   // The button is the approval; Claude sets the routine up. What comes back is
