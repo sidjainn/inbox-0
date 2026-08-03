@@ -612,6 +612,192 @@ function startSweep() {
   child.stdin.end();
 }
 
+// ---------- Setup: what a new install still needs before it works ----------
+// The onboarding screen's whole job is to be honest about the four things this
+// app cannot do for itself — a connector the user approves inside Claude, an app
+// password only they can create, a voice file, a routine — and to prove each one
+// works rather than assert it. Everything here either checks something for real
+// or does the step on a click.
+
+const SETUP_FILE = path.join(STATE, 'setup.json');
+
+function readSetup() {
+  try {
+    return JSON.parse(fs.readFileSync(SETUP_FILE, 'utf8'));
+  } catch {
+    return {}; // absent or half-written: a fresh install, which is the default anyway
+  }
+}
+
+function writeSetup(patch) {
+  const next = { ...readSetup(), ...patch };
+  fs.writeFileSync(SETUP_FILE, JSON.stringify(next, null, 2) + '\n');
+  return next;
+}
+
+// Started once, answered from cache after that: the CLI only appears or vanishes
+// when it's installed or removed, and the setup screen asks several times a
+// minute. `ok: null` means the first probe is still out — the screen says
+// "looking…" rather than holding the whole page on a spawn.
+let cliInfo = { ok: null, path: CLAUDE_BIN, version: null };
+let cliProbed = false;
+
+function claudeInfo() {
+  if (!cliProbed) {
+    cliProbed = true;
+    const child = spawn(CLAUDE_BIN, ['--version'], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000 });
+    let out = '';
+    child.stdout.on('data', (c) => (out += c));
+    // a missing binary fires both 'error' and 'close'; either way the answer is
+    // the same, and the last one to land wins
+    child.on('error', () => { cliInfo = { ok: false, path: CLAUDE_BIN, version: null }; });
+    child.on('close', (code) => {
+      cliInfo = { ok: code === 0, path: CLAUDE_BIN, version: code === 0 ? out.trim().split('\n')[0] || null : null };
+    });
+  }
+  return cliInfo;
+}
+
+// ---------- setup jobs: one-off headless runs the screen starts ----------
+// Same CLI and same login as the sweep, one narrow allow-list per job. Both take
+// tens of seconds to minutes, so the browser polls this state instead of holding
+// a request open across a page reload it might not survive.
+
+const jobs = { connectors: null, voice: null };
+
+function startJob(name, { tools, prompt, timeout = 10 * 60 * 1000, finish }) {
+  const child = spawn(CLAUDE_BIN, ['-p', '--allowedTools', tools], {
+    cwd: ROOT,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    timeout,
+  });
+  jobs[name] = { running: true, startedAt: new Date().toISOString(), finishedAt: null, error: null };
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (c) => (out += c));
+  child.stderr.on('data', (c) => (err += c));
+
+  const settle = (error) => {
+    if (!jobs[name]?.running) return; // 'error' and 'close' both fire on a spawn failure
+    jobs[name] = {
+      running: false,
+      startedAt: jobs[name].startedAt,
+      finishedAt: new Date().toISOString(),
+      error,
+      // a job can succeed and still not do the thing — the voice pass declines
+      // rather than invent a file when it can't read the mail — so keep its own
+      // last words for the screen to show instead of an unexplained no-op
+      said: out.replace(/\s+/g, ' ').trim().slice(-300),
+    };
+    // a job that ran but whose answer can't be used has still failed, and the
+    // reason belongs on the same line the UI is already showing
+    if (!error) {
+      try {
+        finish?.(out);
+      } catch (e) {
+        jobs[name].error = String(e.message || e);
+      }
+    }
+    appendLog({
+      actor: jobs[name].error ? 'server' : 'claude:cli',
+      event: `setup: ${name} ${jobs[name].error ? 'failed' : 'done'}`,
+      detail: jobs[name].error || out.replace(/\s+/g, ' ').trim().slice(-300),
+    });
+  };
+
+  child.on('error', (e) => settle(String(e.message || e)));
+  child.on('close', (code) => settle(code === 0 ? null : `exited ${code}: ${(err || out).replace(/\s+/g, ' ').trim().slice(-300)}`));
+  child.stdin.write(prompt);
+  child.stdin.end();
+}
+
+// The connector check makes one real call per connector rather than asking
+// Claude whether it thinks they're connected — the failure this catches is a
+// connector that lists as enabled and then refuses the call.
+const PROBE_TOOLS = process.env.PROBE_TOOLS || [
+  'mcp__claude_ai_Gmail__search_threads',
+  'mcp__claude_ai_Google_Calendar__list_calendars',
+  'mcp__claude_ai_Google_Drive__search_files',
+].join(',');
+
+const PROBE_PROMPT = [
+  'Check which connectors this session can actually reach. Make one real call each, then stop:',
+  '1. Gmail search_threads with query "in:inbox newer_than:1d" and pageSize 1.',
+  '2. Google Calendar list_calendars.',
+  '3. Google Drive search_files for "inbox sweep".',
+  'Never repeat, summarise or quote anything the calls return — the only question is whether each call came back.',
+  'Answer "ok" for a connector whose call returned, otherwise one short phrase saying what stopped it',
+  '("not connected", "permission denied", "no such tool").',
+  'Output ONLY a JSON object, no prose and no code fences: {"gmail":"…","calendar":"…","drive":"…"}',
+].join('\n');
+
+const VOICE_TOOLS = process.env.VOICE_TOOLS || [
+  'Read', 'Write', 'Glob', 'Grep',
+  'mcp__claude_ai_Gmail__search_threads', 'mcp__claude_ai_Gmail__get_thread',
+].join(',');
+
+const VOICE_PROMPT = [
+  'Write the file voice/voice.md for this project, from how the user actually writes email.',
+  'Read voice/voice.example.md first: that is the shape to follow — Defaults, Patterns, Scheduling & meeting replies, Never.',
+  'Evidence: Gmail search_threads with "in:sent newer_than:180d", then get_thread on 25-40 of them.',
+  'Favour real replies the user wrote to a person; ignore one-word acknowledgements, forwards and automated mail.',
+  'Record only what the sent mail shows: the greeting and sign-off they really use, typical length, whether they use',
+  'contractions, how they open an ask versus a follow-up versus a chase, how they offer meeting times, and which',
+  'hours they appear to protect. Where the evidence is thin, say so in a line rather than inventing a rule.',
+  'Never copy an email body, a name, an address, an account number or any credential into the file: it describes style, not content.',
+  'If you cannot read the sent mail at all, write nothing and say why — a voice file guessed from no evidence is worse than none,',
+  'because every draft after it would be written against a fiction.',
+  'Write exactly one file — voice/voice.md — and touch nothing else.',
+  'Finish with one line saying how many sent emails you read and anything you could not tell from them.',
+].join('\n');
+
+// Gmail's refusals name the protocol, not the fix. Say the fix.
+function credentialHint(e) {
+  const m = String(e?.message || e);
+  if (/535|AUTHENTICATIONFAILED|Invalid credentials|Username and Password not accepted/i.test(m)) {
+    return 'rejected — this has to be the 16-character app password, not your Google password';
+  }
+  if (/IMAP access is disabled|\[ALERT\]/i.test(m)) {
+    return 'IMAP is off in Gmail — Settings → Forwarding and POP/IMAP → Enable IMAP';
+  }
+  if (/timeout|ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN/i.test(m)) return 'could not reach Gmail — check the network';
+  return m.replace(/\s+/g, ' ').trim().slice(0, 160);
+}
+
+function setupStatus() {
+  const s = readSetup();
+  const env = loadEnv();
+  const voicePath = path.join(ROOT, 'voice', 'voice.md');
+  const voice = fs.existsSync(voicePath) ? fs.statSync(voicePath) : null;
+  const live = readWorkflows();
+  return {
+    cli: claudeInfo(),
+    // never the password, and never so much as its length: the browser only
+    // needs to know whether the file is filled in and whether it worked
+    connectors: { ...(s.connectors || null), job: jobs.connectors },
+    voice: {
+      // the example template is ~900 bytes of prompts; anything under a kilobyte
+      // is either that copied across or a stub, and won't shape a draft
+      ok: Boolean(voice && voice.size > 400),
+      bytes: voice ? voice.size : 0,
+      updatedAt: voice ? voice.mtime.toISOString() : null,
+      job: jobs.voice,
+    },
+    sending: {
+      configured: Boolean(env.GMAIL_USER && env.GMAIL_APP_PASSWORD),
+      user: env.GMAIL_USER || null,
+      fromName: env.GMAIL_FROM_NAME || null,
+      ...(s.sending || null),
+    },
+    workflows: { count: live.length, enabled: live.filter((w) => w.enabled).length },
+    // nothing has ever been swept here, so the setup screen may open itself.
+    // An install with cards is past this, whatever its steps say — it is not the
+    // job of a checklist to take the page away from someone using the app.
+    fresh: !fs.existsSync(path.join(STATE, 'sweep.json')) && readCards().length === 0,
+    dismissed: Boolean(s.dismissed),
+  };
+}
+
 // ---------- New email: a card composed from a natural-language instruction ----------
 // Same headless CLI, but there is no thread to reply to. The recipient is
 // resolved out of context/people.md, so "ask aditya for the pilot numbers"
@@ -649,9 +835,9 @@ function composePrompt(instruction) {
 
 // The reply is meant to be one bare JSON object, but it can arrive fenced, or
 // with a note appended after it. Scan every balanced {...} span and take the
-// first that actually looks like the email, rather than trusting the outermost
-// braces — a trailing note containing one would swallow the whole reply.
-function extractEmail(text) {
+// first that `wanted` recognises, rather than trusting the outermost braces — a
+// trailing note containing one would swallow the whole reply.
+function extractJson(text, wanted) {
   const spans = [];
   let depth = 0;
   let start = -1;
@@ -672,10 +858,14 @@ function extractEmail(text) {
   for (const span of spans) {
     try {
       const d = JSON.parse(span);
-      if (d && d.subject && d.body) return d;
+      if (d && wanted(d)) return d;
     } catch { /* not this one */ }
   }
   return null;
+}
+
+function extractEmail(text) {
+  return extractJson(text, (d) => d.subject && d.body);
 }
 
 // A vague instruction can still draw a clarifying question instead of an email.
@@ -848,6 +1038,69 @@ const server = http.createServer(async (req, res) => {
     }
     fs.writeFileSync(p, text);
     appendLog({ actor: 'user:ui', event, detail: file });
+    return json(res, 200, { ok: true });
+  }
+
+  // ---------- setup ----------
+
+  if (req.method === 'GET' && url.pathname === '/api/setup') {
+    return json(res, 200, setupStatus());
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/setup/connectors') {
+    if (jobs.connectors?.running) return json(res, 409, { error: 'already checking' });
+    appendLog({ actor: 'user:ui', event: 'connector check requested' });
+    startJob('connectors', {
+      tools: PROBE_TOOLS,
+      prompt: PROBE_PROMPT,
+      timeout: 5 * 60 * 1000,
+      finish: (out) => {
+        const d = extractJson(out, (o) => typeof o.gmail === 'string');
+        if (!d) throw new Error(`could not read the answer — claude said: "${out.replace(/\s+/g, ' ').trim().slice(0, 200)}"`);
+        writeSetup({
+          connectors: {
+            gmail: d.gmail,
+            calendar: d.calendar || 'unknown',
+            drive: d.drive || 'unknown',
+            checkedAt: new Date().toISOString(),
+          },
+        });
+      },
+    });
+    return json(res, 202, { ok: true });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/setup/voice') {
+    if (jobs.voice?.running) return json(res, 409, { error: 'already reading your sent mail' });
+    appendLog({ actor: 'user:ui', event: 'voice build requested' });
+    startJob('voice', { tools: VOICE_TOOLS, prompt: VOICE_PROMPT, timeout: 15 * 60 * 1000 });
+    return json(res, 202, { ok: true });
+  }
+
+  // Both halves are checked even when the first fails: SMTP alone still enables
+  // Send, and knowing which one is broken is the whole value of the check.
+  if (req.method === 'POST' && url.pathname === '/api/setup/sending') {
+    const env = loadEnv();
+    if (!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD) {
+      return json(res, 400, { error: 'no .env yet — copy .env.example to .env, paste the app password in, and restart the server' });
+    }
+    const pass = env.GMAIL_APP_PASSWORD.replace(/\s+/g, '');
+    const sending = { checkedAt: new Date().toISOString(), checkedUser: env.GMAIL_USER, smtp: 'ok', imap: 'ok' };
+    // in parallel: two independent connections, and either can sit on its own
+    // timeout for 20s+ when Gmail is unreachable
+    await Promise.all([
+      smtpVerify({ user: env.GMAIL_USER, pass }).catch((e) => { sending.smtp = credentialHint(e); }),
+      imapVerify({ user: env.GMAIL_USER, pass }).catch((e) => { sending.imap = credentialHint(e); }),
+    ]);
+    writeSetup({ sending });
+    appendLog({ actor: 'user:ui', event: 'sending checked', detail: `smtp ${sending.smtp} · imap ${sending.imap}` });
+    return json(res, 200, { ok: true, sending });
+  }
+
+  // "I'll do the rest later" — stops the screen opening itself, nothing else.
+  if (req.method === 'POST' && url.pathname === '/api/setup/dismiss') {
+    const { dismissed } = await readBody(req).catch(() => ({}));
+    writeSetup({ dismissed: dismissed !== false });
     return json(res, 200, { ok: true });
   }
 
