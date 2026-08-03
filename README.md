@@ -45,7 +45,7 @@ Five steps, split along one line: **Claude does what it can do, and asks for wha
 | **Connections** | *Claude checks.* One real call each to Gmail, Calendar and Drive — a connector that lists as enabled can still refuse the call. If one fails you get the three clicks that fix it. |
 | **Your writing voice** | *Claude does it.* One button reads 25–40 of your own sent emails and writes `voice/voice.md` — the patterns, never the content. If it can't reach Gmail it writes nothing and says so, rather than guessing a voice every later draft would be written against. |
 | **Sending & archiving** | *You do it, the app verifies it.* Create the Gmail app password, paste it into `.env`, and hit verify: it authenticates against SMTP and IMAP and translates Gmail's refusal into the fix. |
-| **The daily routine** | *Claude sets it up.* Pick a time; the server runs the sweep every morning. |
+| **The daily routine** | *Claude sets it up.* Pick a time and it creates a routine on the `inbox-sweep` skill — Claude's own schedule, so it runs whether or not this page is open. |
 | **Workflows** | *Later.* A pointer to the Workflows tab; the sweep works without any. |
 
 The screen opens itself only on an install with no cards behind it, once, and never after you've clicked a tab. It stays in the **Setup** tab afterwards for re-checking, and `don't open this for me again` stops it opening at all.
@@ -118,9 +118,11 @@ Hit **compose** and you get a card like any other — summary, proposed action, 
 
 ### Runs every morning
 
-Turn on **the daily routine** in Setup and the server sweeps at the time you pick, so cards are waiting before you open the page. It's the app's own timer firing the same run as **Sync now**, which means it runs *while the server is running* — this is a local process, not a cloud service — and it doesn't chase a slot it missed while your laptop was shut. The step says both out loud.
+Pick a time in Setup → **the daily routine**, and Claude creates a routine (`inbox-sweep-daily`) that runs the `inbox-sweep` skill every morning, so cards are waiting before you open the page. It's Claude's schedule, not the app's: it doesn't need this page open, and there's no second scheduler in the server to disagree with it.
 
-Alternatively, a scheduled task in the Claude app (`inbox-sweep-daily`) does the same thing on Claude's schedule instead of the server's, and runs on next launch if the app was closed. Click **Run now** once so it pre-approves the Gmail + Calendar connectors, otherwise the first scheduled run pauses on permission prompts. Use one or the other — two schedulers at the same hour is just two sweeps.
+You're approving it, not writing it — but the button can only do this if the headless `claude -p` run it starts has a durable routine tool. Where it doesn't, the step says so in Claude's own words and hands you the one-line fallback: say **`set up the daily routine`** in the chat beside the app and Claude creates it there. Either way the screen only shows the routine once it has been listed back. Set `SCHEDULE_TOOLS` if your Claude exposes routines under different tool names.
+
+Click **Sync now** once before the first scheduled run so the Gmail + Calendar connectors are pre-approved, otherwise that run pauses on permission prompts.
 
 ### Or hit Sync now
 

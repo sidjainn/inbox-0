@@ -38,6 +38,7 @@ Keep the split it's built on: **Claude does the work, the user grants what only 
 - `approve card N` — Send-button fallback: Gmail `create_draft` with `replyToMessageId: draft.lastMessageId`, set status `done`, log. User sends from Gmail.
 - `apply archives` — for every `archive_queued` card: `unlabel_thread(threadId, ["INBOX"])` for each thread (bulk cards: every entry in `threads`), set `archived`, log each. Report the count.
 - `accept/decline invite (card N)` — calendar `respond_to_event`, update the card, log.
+- `set up the daily routine` — the Setup tab's button falls back to this when a headless run has no durable scheduler. Create a **routine in Claude** named `inbox-sweep-daily` that runs the `inbox-sweep` skill every day at `schedule.time` from `state/setup.json` (default 09:00). Its prompt must stand alone — each firing starts cold, so it names the project directory and the skill. Then write `schedule.routine` = `{name, cron, id}` back to `state/setup.json` so the Setup tab shows the real thing, and log it. Never use a scheduler whose jobs die with the session.
 
 ## Committing
 
