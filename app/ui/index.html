@@ -332,6 +332,28 @@
   .setup-foot .fill{flex:1}
 
   /* ---------- workflows ---------- */
+  /* What a workflow is, and four that already work. Open for someone with no
+     rules yet — this tab is where they'd learn what one even is — and folded
+     away once they have some, so the tab goes back to being a list of rules. */
+  .wf-help{margin-bottom:20px;border:1px solid var(--line);border-radius:12px;background:var(--card);
+    box-shadow:var(--shadow-1);overflow:hidden}
+  .wf-help>summary{cursor:pointer;list-style:none;padding:15px 22px;display:flex;gap:9px;align-items:center;
+    font-family:var(--mono);font-size:var(--t-mono);letter-spacing:var(--track-wide);text-transform:uppercase;
+    color:var(--accent);transition:background .15s}
+  .wf-help>summary::-webkit-details-marker{display:none}
+  .wf-help>summary::before{content:"▸";transition:transform .2s ease}
+  .wf-help[open]>summary::before{transform:rotate(90deg)}
+  .wf-help>summary:hover{background:var(--card-2)}
+  .wf-help .inner{padding:2px 24px 22px}
+  .wf-help h2{font-family:var(--serif);font-size:var(--t-lead);font-weight:600;letter-spacing:-.01em;line-height:1.3}
+  .wf-help p{font-size:var(--t-small);line-height:1.65;color:var(--ink-soft);margin-top:10px}
+  .wf-help p b{color:var(--ink);font-weight:600}
+  /* a template reads as the sentence it will enforce, with its numbers beneath */
+  .ex{display:flex;gap:14px;align-items:center;padding:13px 0;border-top:1px solid var(--line)}
+  .ex .body{flex:1;min-width:0}
+  .ex .t{font-size:var(--t-small);line-height:1.5;color:var(--ink)}
+  .ex .c{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint);margin-top:4px}
+  .ex button{white-space:nowrap;padding:7px 13px}
   .wf-new{display:flex;gap:8px;margin-bottom:20px}
   .wf-new input{flex:1;font-family:var(--serif);font-size:var(--t-small);color:var(--ink);background:var(--card);
     border:1px solid var(--line);border-radius:8px;padding:11px 13px;box-shadow:var(--shadow-1)}
@@ -806,6 +828,7 @@ async function loadWorkflows() {
   // emptied the tab and left it empty, with nothing scheduled to fill it again.
   if (out && Array.isArray(out.workflows)) {
     workflows = out.workflows;
+    wfExamples = Array.isArray(out.examples) ? out.examples : [];
   } else {
     wfErr = 'could not reach the server — this is the last list it gave';
     if (workflows === null) workflows = [];
@@ -1047,13 +1070,40 @@ function workflowHtml(w) {
   </article>`;
 }
 
+// What a workflow is, in the tab where you'd go looking — plus the four shipped
+// templates as one-click starters. A rule you can read and argue with beats a
+// blank form when you've never written one.
+function workflowHelp() {
+  const fresh = Boolean(workflows && !workflows.length);
+  const spare = wfExamples.filter(e => !e.taken);
+  return `
+  <details class="wf-help"${fresh ? ' open' : ''}>
+    <summary>${fresh ? 'what a workflow is' : 'what a workflow is · templates'}</summary>
+    <div class="inner">
+      <h2>Workflows are the follow-ups.</h2>
+      <p>A sweep triages what <i>arrived</i>. A workflow watches what <b>you sent</b>: you asked someone for something, the thread went quiet, and on the day it crosses your threshold it raises a card with the nudge already drafted — same card, same Send button, same voice.</p>
+      <p>One markdown file per rule, and four things in it: <b>when it fires</b> (days of silence), <b>who it applies to</b>, <b>how many nudges</b> before it gives up, and in prose, what the nudge must do and must never do. This folder is read on every sweep, so an edit lands on the next one — no restart.</p>
+      <p><b>For example.</b> A cold pitch quiet for three days gets at most two nudges, and each one has to carry something new — a result, a number, a demo — never "just bumping this". A vendor sitting on a document you're owed gets chased every three days, with their manager added on the second round, and stops at three.</p>
+      ${spare.length ? `<div class="section-label">start from one of these</div>${spare.map(e => `
+      <div class="ex">
+        <div class="body">
+          <div class="t">${esc(e.trigger || e.name.replace(/_/g, ' '))}</div>
+          <div class="c">${esc(e.target)}${e.silenceDays ? ` · after ${esc(e.silenceDays)}d quiet` : ''}${e.maxFollowups ? ` · max ${esc(e.maxFollowups)}` : ''}</div>
+        </div>
+        <button data-wf-use="${esc(e.file)}">use this</button>
+      </div>`).join('')}
+      <div class="note">A copy lands in <code>workflows/</code> as yours to edit — the template stays put.</div>` : ''}
+    </div>
+  </details>`;
+}
+
 // force: this repaint is the point (a save, a fresh fetch, opening the editor).
 // Without it the call is a background repaint and yields to an open editor.
 function renderWorkflows(force) {
   if (editingWf && !force) return;
   let list;
   if (workflows === null) list = '<div class="empty">loading…</div>';
-  else if (!workflows.length) list = '<div class="empty">no workflows yet — name one above</div>';
+  else if (!workflows.length) list = '<div class="empty">no rules yet — describe one above, or take a template</div>';
   else {
     // switched-off rules are still rules — they sit under their own heading
     // rather than mixed into the live ones, so what is and isn't firing is
@@ -1064,9 +1114,12 @@ function renderWorkflows(force) {
       + (off.length ? `<div class="section-label">switched off — ${off.length} not firing</div>${off.map(workflowHtml).join('')}` : '');
   }
   $('#main').innerHTML = `
+    ${workflowHelp()}
     <div class="wf-new">
-      <input type="text" id="wf-name" placeholder='new workflow — "unpaid invoice"'>
-      <button id="wf-create">create</button>
+      <input type="text" id="wf-name"
+        placeholder='describe a follow-up — "chase pilot signups that go quiet for 5 days, twice"'>
+      <button class="primary" id="wf-create">claude writes it</button>
+      <button id="wf-blank" title="a blank file to fill in yourself">blank</button>
     </div>
     ${wfErr ? `<div class="err">✕ ${esc(wfErr)}</div>` : ''}
     ${wfNote ? `<div class="wf-note">· ${esc(wfNote)}</div>` : ''}
@@ -1138,18 +1191,29 @@ async function deleteWorkflow(file) {
   loadWorkflows();
 }
 
-async function createWorkflow() {
-  const input = $('#wf-name');
-  const name = input?.value.trim();
-  if (!name) return;
+// Three ways to a first rule: describe it and Claude writes the whole file,
+// take one of the shipped templates, or start from the blank form. All three
+// land in the editor, because a rule that will chase people on your behalf
+// should be read before it fires.
+async function createWorkflow(body, btn, label) {
   wfErr = '';
+  wfNote = '';
+  if (btn) { btn.disabled = true; btn.classList.add('working'); btn.textContent = label; }
   const r = await fetch('/api/workflows', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   }).catch(() => null);
   const out = r ? await r.json().catch(() => ({})) : {};
   if (!r || !r.ok) { wfErr = out.error || 'could not create'; return loadWorkflows(); }
-  editingWf = out.file; // a fresh workflow is a template — open it for filling in
+  editingWf = out.file;
   loadWorkflows();
+}
+
+function createFromInput(mode) {
+  const text = $('#wf-name')?.value.trim();
+  if (!text) return;
+  return mode === 'blank'
+    ? createWorkflow({ name: text }, $('#wf-blank'), 'creating…')
+    : createWorkflow({ describe: text }, $('#wf-create'), 'writing…');
 }
 
 const STAMPS = { sent: 'sent', done: 'done', skipped: 'skipped', archive_queued: 'queued', archived: 'archived' };
@@ -1425,6 +1489,9 @@ document.addEventListener('click', (e) => {
   const setupDismiss = e.target.closest('button[data-setup-dismiss]');
   if (setupDismiss) return setupPost('/api/setup/dismiss', { dismissed: true }, setupDismiss);
   if (e.target.closest('#wf-create')) return createFromInput();
+  if (e.target.closest('#wf-blank')) return createFromInput('blank');
+  const wfUse = e.target.closest('button[data-wf-use]');
+  if (wfUse) return createWorkflow({ from: wfUse.dataset.wfUse }, wfUse, 'copying…');
   const wfEdit = e.target.closest('button[data-wf-edit]');
   if (wfEdit) { editingWf = wfEdit.dataset.wfEdit; wfSource = null; confirmDeleteWf = null; renderWorkflows(true); return; }
   const wfCancel = e.target.closest('button[data-wf-cancel]');
@@ -1461,7 +1528,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches('[data-tweak-input]')) tweak(e.target.dataset.tweakInput);
   if (e.key === 'Enter' && e.target.id === 'compose-input') compose();
-  if (e.key === 'Enter' && e.target.id === 'wf-name') createWorkflow();
+  if (e.key === 'Enter' && e.target.id === 'wf-name') createFromInput();
   if (e.key === 'Enter' && e.target.matches('[data-wf-tweak-input]')) tweakWorkflow(e.target.dataset.wfTweakInput);
   if (e.key === 'Enter' && e.target.matches('input.recip')) e.target.blur(); // blur → focusout saves
 });
