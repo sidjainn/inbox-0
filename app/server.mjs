@@ -445,6 +445,43 @@ function setEnabled(text, enabled) {
   return text.replace(/^---\n/, `---\nenabled: ${enabled}\n`);
 }
 
+// ---------- AI tweak for a workflow ----------
+// Same headless CLI as the draft rewrite box, pointed at a whole file instead
+// of an email. The reply is the file, not JSON: a workflow is mostly prose, and
+// round-tripping it through a JSON string would only invite escaping bugs.
+const WORKFLOW_SYSTEM =
+  'You revise one follow-up workflow file for an email triage app. Apply the instruction and change nothing else.\n' +
+  'The file is markdown: YAML frontmatter between --- fences, then prose describing what the follow-up draft must do and must never do.\n' +
+  'Frontmatter keys: name (snake_case, the workflow id), enabled (true/false), trigger, silence_days (integer), ' +
+  'max_followups (integer), applies_to, and an optional resources list. Keep every key that is already there unless told to remove it.\n' +
+  'The prose is where the judgement lives — keep its voice and its structure, and keep it specific.\n' +
+  'Output ONLY the complete file, starting with --- and ending with the last line of prose. No commentary, no code fences.';
+
+function stripFence(text) {
+  const t = text.trim();
+  const fenced = t.match(/^```(?:markdown|md|yaml)?\n([\s\S]*?)\n```$/);
+  return (fenced ? fenced[1] : t).trim();
+}
+
+async function aiRewriteWorkflow(current, instruction) {
+  const prompt = [
+    WORKFLOW_SYSTEM,
+    '',
+    '--- CURRENT FILE ---',
+    current,
+    '',
+    '--- INSTRUCTION ---',
+    instruction,
+  ].join('\n');
+  const out = stripFence(await claudeCLI(prompt));
+  // a refusal or a question comes back as prose; it would land in the file as a
+  // workflow that silently stops making sense, so check before writing
+  if (!/^---\n[\s\S]*?\n---/.test(out) || !parseFrontmatter(out).name) {
+    throw new Error(`rewrite did not return a workflow file — claude said: "${out.replace(/\s+/g, ' ').slice(0, 200)}"`);
+  }
+  return out + (out.endsWith('\n') ? '' : '\n');
+}
+
 const WORKFLOW_TEMPLATE = (name) => `---
 name: ${name.replace(/-/g, '_')}
 enabled: true
@@ -695,6 +732,25 @@ const server = http.createServer(async (req, res) => {
     fs.writeFileSync(path.join(WORKFLOWS, file), WORKFLOW_TEMPLATE(slug));
     appendLog({ actor: 'user:ui', event: 'workflow created', detail: file });
     return json(res, 200, { ok: true, file });
+  }
+
+  const wfTweakMatch = url.pathname.match(/^\/api\/workflow\/([^/]+)\/tweak$/);
+  if (req.method === 'POST' && wfTweakMatch) {
+    const file = decodeURIComponent(wfTweakMatch[1]);
+    const p = workflowPath(file);
+    if (!p) return json(res, 404, { error: 'no such workflow' });
+    const { instruction } = await readBody(req).catch(() => ({}));
+    if (!instruction || !instruction.trim()) return json(res, 400, { error: 'empty instruction' });
+    try {
+      appendLog({ actor: 'user:ui', event: 'workflow tweak requested', detail: `${file}: ${instruction.trim()}` });
+      const next = await aiRewriteWorkflow(fs.readFileSync(p, 'utf8'), instruction.trim());
+      fs.writeFileSync(p, next);
+      appendLog({ actor: 'claude:cli', event: 'workflow rewritten', detail: `${file}: ${instruction.trim()}` });
+      return json(res, 200, { ok: true });
+    } catch (e) {
+      appendLog({ actor: 'server', event: 'workflow tweak failed', detail: String(e.message || e) });
+      return json(res, 500, { error: String(e.message || e) });
+    }
   }
 
   const wfMatch = url.pathname.match(/^\/api\/workflow\/([^/]+)$/);

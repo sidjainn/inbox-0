@@ -469,7 +469,12 @@ function workflowHtml(w) {
     <div class="lead">${esc(w.name)}</div>
     ${w.trigger ? `<div class="summary">${esc(w.trigger)}</div>` : ''}
     ${w.appliesTo ? `<div class="wf-meta">applies to: ${esc(w.appliesTo)}</div>` : ''}
-    ${editing ? `<textarea class="wf-edit" data-wf-text="${esc(w.file)}" spellcheck="false">${esc(w.text)}</textarea>` : ''}
+    ${editing ? `<textarea class="wf-edit" data-wf-text="${esc(w.file)}" spellcheck="false">${esc(w.text)}</textarea>` : `
+    <div class="tweak">
+      <input type="text" data-wf-tweak-input="${esc(w.file)}"
+        placeholder='ai tweak — "wait a week, not 3 days" · "only for investors" · "one nudge, then stop"'>
+      <button data-wf-tweak="${esc(w.file)}">rewrite</button>
+    </div>`}
     <div class="actions">
       ${editing
         ? `<button class="primary" data-wf-save="${esc(w.file)}">save</button>
@@ -477,6 +482,7 @@ function workflowHtml(w) {
         : `<button data-wf-edit="${esc(w.file)}">edit</button>
            <button data-wf-toggle="${esc(w.file)}" data-enabled="${w.enabled}">${w.enabled ? 'disable' : 'enable'}</button>`}
     </div>
+    <div class="err" data-wf-err="${esc(w.file)}"></div>
   </article>`;
 }
 
@@ -505,6 +511,33 @@ async function saveWorkflow(file, body) {
   const out = r ? await r.json().catch(() => ({})) : {};
   if (!r || !r.ok) wfErr = out.error || 'save failed';
   editingWf = null;
+  loadWorkflows();
+}
+
+// the draft rewrite box, pointed at a rule instead of an email: the whole file
+// comes back rewritten, so the frontmatter and the prose move together
+async function tweakWorkflow(file) {
+  const input = document.querySelector(`[data-wf-tweak-input="${file}"]`);
+  const row = input?.closest('.tweak');
+  const btn = row?.querySelector('button');
+  const instruction = input?.value.trim();
+  if (!instruction) return;
+  row.classList.add('busy');
+  btn.classList.add('working');
+  btn.textContent = 'rewriting…';
+  const r = await fetch(`/api/workflow/${encodeURIComponent(file)}/tweak`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction }),
+  }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  row.classList.remove('busy');
+  btn.classList.remove('working');
+  btn.textContent = 'rewrite';
+  if (!r || !r.ok) {
+    const err = document.querySelector(`[data-wf-err="${file}"]`);
+    if (err) err.textContent = '✕ ' + (out.error || 'rewrite failed');
+    return;
+  }
+  editingWf = file; // land in the editor so the rewrite is read before it fires
   loadWorkflows();
 }
 
@@ -778,6 +811,8 @@ document.addEventListener('click', (e) => {
     const text = document.querySelector(`[data-wf-text="${file}"]`)?.value;
     return saveWorkflow(file, { text });
   }
+  const wfTweak = e.target.closest('button[data-wf-tweak]');
+  if (wfTweak) return tweakWorkflow(wfTweak.dataset.wfTweak);
   const wfToggle = e.target.closest('button[data-wf-toggle]');
   if (wfToggle) return saveWorkflow(wfToggle.dataset.wfToggle, { enabled: wfToggle.dataset.enabled !== 'true' });
   const btn = e.target.closest('button[data-act]');
@@ -790,6 +825,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches('[data-tweak-input]')) tweak(e.target.dataset.tweakInput);
   if (e.key === 'Enter' && e.target.id === 'compose-input') compose();
   if (e.key === 'Enter' && e.target.id === 'wf-name') createWorkflow();
+  if (e.key === 'Enter' && e.target.matches('[data-wf-tweak-input]')) tweakWorkflow(e.target.dataset.wfTweakInput);
   if (e.key === 'Enter' && e.target.matches('input.recip')) e.target.blur(); // blur → focusout saves
 });
 
@@ -824,7 +860,7 @@ async function poll(force) {
   // interval polls yield to active typing/rewrites; forced polls (after a click) always repaint
   if (!force) {
     const ae = document.activeElement;
-    if (ae && (ae.isContentEditable || ae.matches?.('[data-tweak-input], input.recip'))) return;
+    if (ae && (ae.isContentEditable || ae.matches?.('[data-tweak-input], input.recip, [data-wf-tweak-input], #wf-name, .wf-edit'))) return;
     if (document.querySelector('.tweak.busy')) return;
   }
   try {
