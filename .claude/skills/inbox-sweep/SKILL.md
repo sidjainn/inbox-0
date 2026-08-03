@@ -55,6 +55,12 @@ Three files supply everything a good draft needs. Load all three at the start of
    - **Bulk buckets** for the remaining low-touch-but-relevant mail — group by `bucket`: `events_past`, `briefs_self`, `finance_notices`, etc. One card per bucket, threads listed under `threads[]`. (No `newsletters` bucket — those are excluded above.)
    - Give every bulk thread a **`snippet`** (one or two lines from the search result) so the UI can render it as an expandable accordion instead of a bare subject line. For `briefs_self` — the morning briefs the user actually wants to read in place — also store an **`excerpt`**: the first ~800 characters of the plaintext body, whitespace-collapsed, HTML stripped. `excerpt` wins over `snippet` in the UI.
 
+5b. **Write each field once.** The user reads every card under time pressure, so nothing may be said twice in different words. `subject` → `summary` → `proposal` → `draft` is a ladder; each rung adds, none repeats.
+   - **`summary`** — what's actually *new*, in 1–2 sentences. Never re-state the subject line, and never end with the action ("…so no reply is needed", "…worth ordering before the sale ends"). That tail is the proposal; writing it in both places is the single most common way these cards waste attention.
+   - **`proposal`, no draft** — this is the whole answer, so make it carry: the decision the user has to make, plus whatever they need to act (the booking link, the form, the amount). One line, imperative.
+   - **`proposal`, with a draft** — the draft *is* the answer, so the proposal is only the **condition on sending it**: "only reply-all if the credit hasn't landed", "send after you've checked the invoice". If there is no condition, set `proposal` to `null` — the app renders the draft on its own. Never narrate the interface ("draft below", "review and send", "fill in the bracket"); the user can see the draft and the Send button.
+   - **Bulk cards** — the accordion already lists every thread. The summary says what the group *is* and what (if anything) in it matters, not a re-listing of the subjects.
+
 6. **Draft replies** (only where a reply is actually warranted) follow `voice/voice.md` exactly. Put facts you cannot know in `[brackets]` for the user — never invent specifics.
 
 7. **Calendar-aware meeting drafts.** If an email proposes a meeting or asks for a time:
@@ -101,8 +107,8 @@ Three files supply everything a good draft needs. Load all three at the start of
   "id": 12, "threadId": "…", "kind": "single|bulk|compose", "bucket": null,
   "status": "pending", "category": "meeting|task|decision|follow-up|fyi|waiting|personal|bulk · …",
   "from": "Name <email>", "subject": "…", "date": "ISO",
-  "summary": "what it's about (2-3 sentences)",
-  "proposal": "the proposed next action",
+  "summary": "what's new, 1-2 sentences — never a re-run of the subject or the proposal",
+  "proposal": "the decision + what's needed to act; with a draft, only the condition on sending — else null",
   "draft": { "to": ["…"], "cc": ["…"], "subject": "Re: …", "body": "…", "lastMessageId": "…" } | null,
   "attachments": [ { "filename": "…", "mimeType": "…" } ],
   "threads": [ { "threadId": "…", "from": "…", "subject": "…", "date": "ISO" } ],

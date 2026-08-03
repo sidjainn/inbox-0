@@ -445,7 +445,7 @@ const COMPOSE_SYSTEM =
   'write the most reasonable email it implies and bracket whatever you had to guess. ' +
   'Output ONLY a JSON object — no prose, no code fences — with keys: ' +
   'to (array of addresses), cc (array), subject (string), body (string, greeting through sign-off), ' +
-  'summary (a sentence or two on what this email is and why it is going out), proposal (the next action, one line).';
+  'summary (a sentence or two on what this email is and why it is going out).';
 
 function composePrompt(instruction) {
   const read = (...p) => {
@@ -536,7 +536,9 @@ async function composeCard(instruction) {
     subject: d.subject,
     date: now,
     summary: d.summary || instruction,
-    proposal: d.proposal || 'review and send',
+    // no proposal: the draft below it is the proposal, and "review and send" only
+    // ever restated the button sitting under it
+    proposal: null,
     draft: { to, cc: Array.isArray(d.cc) ? d.cc : [], subject: d.subject, body: d.body },
     history: [{ ts: now, actor: 'claude:cli', event: 'card created', detail: `new email: ${instruction}` }],
   };
