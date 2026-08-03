@@ -750,18 +750,29 @@ function sendingStep() {
 
 function routineStep() {
   const s = setup.schedule || {};
-  const state = s.enabled ? 'ok' : 'opt';
-  const next = s.nextRun ? new Date(s.nextRun).toLocaleString('en-IN',
-    { weekday: 'short', day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : '';
+  const job = s.job;
+  // wanted but not there is its own state, and the loudest one: the user asked
+  // for the routine and no routine exists
+  const failed = s.wanted && !s.enabled && s.checkedAt;
+  const state = job?.running ? 'busy' : (s.enabled ? 'ok' : (failed ? 'todo' : 'opt'));
   return stepHtml(4, 'the daily routine', state, `
-    <div class="why">A sweep every morning, so the cards are waiting before you open the page. Exactly what <b>Sync now</b> does — fetch the last 7 days, clear anything you handled in Gmail, triage what's left, draft the replies.</div>
+    <div class="why">A <b>routine in Claude</b>, pointed at this project's <code>inbox-sweep</code> skill: every morning it runs the same sweep <b>Sync now</b> runs — fetch the last 7 days, clear anything you handled in Gmail, triage what's left, draft the replies — so the cards are waiting before you open the page. It's Claude's own schedule, not this app's, so it doesn't depend on this page being open.</div>
+    <div class="why">Pick a time and Claude sets it up. You're approving it, not writing it.</div>
     <div class="actions">
       <input type="time" id="setup-time" value="${esc(s.time || '09:00')}" aria-label="time of the daily sweep">
-      <button class="${s.enabled ? '' : 'primary'}" data-setup-schedule>${s.enabled ? 'change the time' : 'turn it on'}</button>
-      ${s.enabled ? '<button data-setup-schedule-off>turn it off</button>' : ''}
+      <button class="${s.enabled ? '' : 'primary'} ${job?.running ? 'working' : ''}" data-setup-schedule ${job?.running ? 'disabled' : ''}>
+        ${job?.running ? 'asking claude…' : (s.enabled ? 'change the time' : 'set up the routine')}</button>
+      ${s.enabled || failed ? `<button data-setup-schedule-off ${job?.running ? 'disabled' : ''}>${s.enabled ? 'turn it off' : 'never mind'}</button>` : ''}
     </div>
-    ${s.enabled ? `<div class="note">sweeping daily at ${esc(s.time)}${next ? ` · next run ${esc(next)}` : ''}${s.lastRun ? ` · last ran ${esc(whenAgo(s.lastRun))}` : ''}</div>` : ''}
-    <div class="note">It fires from this server, so it runs while the server is running — this is a local process, not a cloud service. Leave it up, or start it when you start your day.</div>`);
+    ${s.enabled ? `<div class="checks">
+      <div class="check" data-ok="yes"><span class="dot"></span><span class="what">${esc(s.routine.name || 'routine')}</span>
+        <span class="said">${esc(s.routine.cron || `daily at ${s.time}`)}${s.checkedAt ? ` <span class="need">· set up ${whenAgo(s.checkedAt)}</span>` : ''}</span></div>
+    </div>` : ''}
+    ${job?.error ? `<div class="err">✕ nothing is scheduled — ${esc(job.error)}</div>` : ''}
+    ${failed && !job?.running ? `
+    ${!job?.error && s.note ? `<div class="note">nothing is scheduled — claude said: <i>${esc(s.note)}</i></div>` : ''}
+    <div class="note">Not every Claude install lets a headless run create a routine. Say <i>set up the daily routine</i> in the chat beside this page and Claude will do it there, where it has the tool.</div>` : ''}
+    ${!s.enabled && !failed ? '<div class="note">Optional — you can always sweep by hand with Sync now.</div>' : ''}`);
 }
 
 function workflowsStep() {
@@ -1584,7 +1595,7 @@ async function poll(force) {
   }
   // the setup screen changes without anything being clicked — a job finishing, a
   // connector check coming back — so follow it while it's open or working
-  if (activeTab === 'setup' || setup?.connectors?.job?.running || setup?.voice?.job?.running) loadSetup();
+  if (activeTab === 'setup' || ['connectors', 'voice', 'schedule'].some(k => setup?.[k]?.job?.running)) loadSetup();
   try {
     const r = await fetch('/api/state');
     const text = await r.text();

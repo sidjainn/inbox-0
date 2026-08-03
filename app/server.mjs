@@ -727,7 +727,7 @@ function claudeInfo() {
 // tens of seconds to minutes, so the browser polls this state instead of holding
 // a request open across a page reload it might not survive.
 
-const jobs = { connectors: null, voice: null };
+const jobs = { connectors: null, voice: null, schedule: null };
 
 function startJob(name, { tools, prompt, timeout = 10 * 60 * 1000, finish }) {
   const child = spawn(CLAUDE_BIN, ['-p', '--allowedTools', tools], {
@@ -816,41 +816,61 @@ const VOICE_PROMPT = [
 ].join('\n');
 
 // ---------- the daily routine ----------
-// One timer in the server the user is already running, firing exactly what Sync
-// now fires. It only runs while the server is up, which the UI says plainly — a
-// routine that quietly didn't run is worse than no routine at all.
+// A routine in Claude, on the inbox-sweep skill — not a timer in here. A timer
+// in this process would only fire while the server happened to be running, and
+// would be a second scheduler beside the one Claude already has. So the button
+// is the user's approval and Claude does the work, same as everywhere else.
+//
+// The one thing that must not happen is a routine that reports itself created
+// and isn't: a session-scoped scheduler (CronCreate and friends) hands back a
+// job id and then loses the job when this `-p` run exits, seconds later. Hence
+// the allow-list below names durable routine tools only, and the prompt says
+// outright that a session-scoped one is worth nothing here.
+//
+// Which tools those are differs between Claude installs, so this is overridable
+// the way every other allow-list in this file is.
+const SCHEDULE_TOOLS = process.env.SCHEDULE_TOOLS || [
+  'ToolSearch',
+  'mcp__claude_code_remote__create_trigger',
+  'mcp__claude_code_remote__list_triggers',
+  'mcp__claude_code_remote__update_trigger',
+  'mcp__claude_code_remote__delete_trigger',
+].join(',');
 
-let scheduleTimer = null;
+const ROUTINE_NAME = 'inbox-sweep-daily';
 
-function nextRunAt(time, from = new Date()) {
-  const [h, m] = String(time).split(':').map(Number);
-  const next = new Date(from);
-  next.setHours(h, m, 0, 0);
-  if (next <= from) next.setDate(next.getDate() + 1);
-  return next;
+// each firing starts cold, so the routine carries the whole instruction
+const ROUTINE_PROMPT = (root) =>
+  `cd ${root} and run the inbox-sweep skill: invoke the \`inbox-sweep\` skill and follow its procedure ` +
+  'end to end, so the cards are ready before the inbox is opened. Do not send email. ' +
+  'Finish with the one-line summary the skill asks for.';
+
+function schedulePrompt(time) {
+  const [h, m] = time.split(':').map(Number);
+  return [
+    `Set up a daily routine that runs this project's inbox-sweep skill at ${time}, local time.`,
+    `Project directory: ${ROOT}`,
+    `Name it "${ROUTINE_NAME}". As a 5-field cron in local time: ${m} ${h} * * *`,
+    'The routine fires with no conversation behind it, so give it exactly this prompt:',
+    ROUTINE_PROMPT(ROOT),
+    '',
+    `If a routine named "${ROUTINE_NAME}" already exists, change its time instead of adding a second one.`,
+    'It has to outlive this run. A scheduler whose jobs live only in the current session is no use:',
+    'this process exits the moment you answer and the job goes with it, leaving a routine that was',
+    'reported as created and will never fire. If that is the only kind available to you, create nothing.',
+    'Then list the routines and confirm what is actually there.',
+    'Output ONLY a JSON object, no prose and no code fences:',
+    '{"ok": true or false, "name": "…", "cron": "…", "id": "…", "note": "one line — what you set up, or what stopped you"}',
+  ].join('\n');
 }
 
-// Re-armed after every firing and on every change, so there is only ever one
-// pending timer. Returns when it will next fire, for the UI to show.
-function armSchedule() {
-  clearTimeout(scheduleTimer);
-  scheduleTimer = null;
-  const s = readSetup().schedule;
-  if (!s?.enabled || !/^([01]?\d|2[0-3]):[0-5]\d$/.test(s.time || '')) return null;
-  const at = nextRunAt(s.time);
-  scheduleTimer = setTimeout(() => {
-    scheduleTimer = null;
-    if (sweepRun?.running) {
-      appendLog({ actor: 'server', event: 'daily sweep skipped', detail: 'a sweep was already running' });
-    } else {
-      appendLog({ actor: 'server', event: 'daily sweep started', detail: `scheduled ${s.time}` });
-      startSweep();
-    }
-    writeSetup({ schedule: { ...readSetup().schedule, lastRun: new Date().toISOString() } });
-    armSchedule();
-  }, at - Date.now());
-  return at.toISOString();
-}
+const UNSCHEDULE_PROMPT = [
+  `Delete the daily routine that runs this project's inbox-sweep skill — the one named "${ROUTINE_NAME}".`,
+  `Project directory: ${ROOT}`,
+  'List the routines, delete that one, then list again and confirm it is gone.',
+  'Leave every other routine alone. If there was nothing to delete, that is still ok — say so.',
+  'Output ONLY a JSON object, no prose and no code fences: {"ok": true or false, "note": "one line"}',
+].join('\n');
 
 // Gmail's refusals name the protocol, not the fix. Say the fix.
 function credentialHint(e) {
@@ -891,10 +911,16 @@ function setupStatus() {
       ...(s.sending || null),
     },
     schedule: {
-      enabled: Boolean(s.schedule?.enabled),
+      // "on" means a routine Claude confirmed exists — not that the button was
+      // pressed. `wanted` without `routine` is the state worth showing loudly:
+      // the user asked for the routine and it isn't there.
+      enabled: Boolean(s.schedule?.routine),
+      wanted: Boolean(s.schedule?.wanted),
       time: s.schedule?.time || '09:00',
-      lastRun: s.schedule?.lastRun || null,
-      nextRun: scheduleTimer ? nextRunAt(s.schedule.time).toISOString() : null,
+      routine: s.schedule?.routine || null,
+      note: s.schedule?.note || null,
+      checkedAt: s.schedule?.checkedAt || null,
+      job: jobs.schedule,
     },
     workflows: { count: live.length, enabled: live.filter((w) => w.enabled).length },
     // nothing has ever been swept here, so the setup screen may open itself.
@@ -1232,18 +1258,37 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, { ok: true, sending });
   }
 
+  // The button is the approval; Claude sets the routine up. What comes back is
+  // recorded as-is — including a refusal — because the alternative is a screen
+  // that says "on" for a routine that does not exist.
   if (req.method === 'POST' && url.pathname === '/api/setup/schedule') {
+    if (jobs.schedule?.running) return json(res, 409, { error: 'already working on the routine' });
     const { enabled, time } = await readBody(req).catch(() => ({}));
     const current = readSetup().schedule || {};
     const at = /^([01]?\d|2[0-3]):[0-5]\d$/.test(String(time || '')) ? String(time) : (current.time || '09:00');
-    writeSetup({ schedule: { ...current, enabled: Boolean(enabled), time: at } });
-    const nextRun = armSchedule();
-    appendLog({
-      actor: 'user:ui',
-      event: enabled ? 'daily sweep scheduled' : 'daily sweep switched off',
-      detail: enabled ? `${at} daily` : undefined,
+    const on = Boolean(enabled);
+    appendLog({ actor: 'user:ui', event: on ? 'daily routine requested' : 'daily routine removal requested', detail: on ? `${at} daily` : undefined });
+    writeSetup({ schedule: { ...current, wanted: on, time: at } });
+    startJob('schedule', {
+      tools: SCHEDULE_TOOLS,
+      prompt: on ? schedulePrompt(at) : UNSCHEDULE_PROMPT,
+      timeout: 5 * 60 * 1000,
+      finish: (out) => {
+        const d = extractJson(out, (o) => typeof o.ok === 'boolean');
+        const note = d?.note || (d ? null : out.replace(/\s+/g, ' ').trim().slice(-200));
+        writeSetup({
+          schedule: {
+            ...readSetup().schedule,
+            routine: on && d?.ok ? { name: d.name || ROUTINE_NAME, cron: d.cron || null, id: d.id || null } : null,
+            note,
+            checkedAt: new Date().toISOString(),
+          },
+        });
+        // a run that answered but didn't do it is a failed step, not a done one
+        if (on && !d?.ok) throw new Error(note || 'the routine was not created');
+      },
     });
-    return json(res, 200, { ok: true, nextRun });
+    return json(res, 202, { ok: true });
   }
 
   // "I'll do the rest later" — stops the screen opening itself, nothing else.
@@ -1433,9 +1478,4 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   appendLog({ actor: 'server', event: 'server started', detail: `port ${PORT}` });
   console.log(`inbox-sweep on http://localhost:${PORT}`);
-  // A routine set up before the last restart is still set up. Nothing is run to
-  // catch up a slot missed while the server was down: the user asked for a sweep
-  // at 9am, not for one the moment they open their laptop at midnight.
-  const next = armSchedule();
-  if (next) console.log(`daily sweep armed — next run ${new Date(next).toLocaleString()}`);
 });
