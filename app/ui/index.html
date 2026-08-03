@@ -32,6 +32,8 @@
     --t-micro:10.5px; --t-mono:12px; --t-small:14px; --t-body:16.5px; --t-lead:21px;
     /* Tracking is a function of size: tight display, wide only when uppercase. */
     --track-tight:-.022em; --track-caps:.16em; --track-wide:.08em;
+    /* height of the sticky wordmark bar — the tab bar parks directly under it */
+    --bar:42px;
   }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
     color-scheme: dark;
@@ -93,7 +95,14 @@
      which put it on top of the sticky tab bar as soon as a tab reached that
      edge. It's a set-once control, so scrolling away with the masthead costs
      nothing and the tab bar gets its full width back. */
-  .masthead-top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+  /* The wordmark row stays put; the synced line scrolls away with the rest of
+     the masthead. It's a body child, not a header child — sticky only holds
+     while its containing block is on screen, so inside <header> it would come
+     unstuck the moment the masthead cleared the top. */
+  .masthead-top{position:sticky;top:0;z-index:30;min-height:var(--bar);
+    display:flex;justify-content:space-between;align-items:center;gap:12px;
+    background:color-mix(in srgb, var(--paper) 88%, transparent);
+    backdrop-filter:blur(12px) saturate(1.1)}
   .theme{display:flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:999px;
     background:color-mix(in srgb, var(--card) 90%, transparent);
     backdrop-filter:blur(10px) saturate(1.1);box-shadow:var(--shadow-1)}
@@ -122,7 +131,7 @@
   #compose-err{font-family:var(--mono);font-size:var(--t-mono);color:var(--accent);min-height:15px}
 
   /* ---------- tabs ---------- */
-  #tabs{position:sticky;top:0;z-index:20;display:flex;gap:4px;flex-wrap:wrap;
+  #tabs{position:sticky;top:var(--bar);z-index:20;display:flex;gap:4px;flex-wrap:wrap;
     background:color-mix(in srgb, var(--paper) 88%, transparent);
     backdrop-filter:blur(12px) saturate(1.1);
     border-bottom:1px solid var(--line);padding:12px 0 10px;margin-bottom:22px}
@@ -389,15 +398,15 @@
 </style>
 </head>
 <body>
-<header>
-  <div class="masthead-top">
-    <h3 class="kicker">AI Email Manager</h3>
-    <div class="theme" role="group" aria-label="Colour theme">
-      <button data-theme-set="light" title="Light" aria-pressed="false">☀</button>
-      <button data-theme-set="system" title="Match system" aria-pressed="true">◐</button>
-      <button data-theme-set="dark" title="Dark" aria-pressed="false">☾</button>
-    </div>
+<div class="masthead-top">
+  <h3 class="kicker">AI Email Manager</h3>
+  <div class="theme" role="group" aria-label="Colour theme">
+    <button data-theme-set="light" title="Light" aria-pressed="false">☀</button>
+    <button data-theme-set="system" title="Match system" aria-pressed="true">◐</button>
+    <button data-theme-set="dark" title="Dark" aria-pressed="false">☾</button>
   </div>
+</div>
+<header>
   <div class="masthead-meta">
     <span class="date" id="date"></span>
     <button id="sweep-btn">sync now</button>
