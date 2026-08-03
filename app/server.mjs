@@ -460,6 +460,32 @@ function readWorkflows() {
     });
 }
 
+// The committed templates, read as starters rather than as rules: a first
+// workflow is much easier to judge from a working one than from an empty form,
+// and these are the four the app was built around.
+function readWorkflowExamples() {
+  if (!fs.existsSync(WORKFLOWS)) return [];
+  return fs
+    .readdirSync(WORKFLOWS)
+    .filter((f) => f.endsWith('.example.md'))
+    .sort()
+    .map((file) => {
+      const fm = parseFrontmatter(fs.readFileSync(path.join(WORKFLOWS, file), 'utf8'));
+      const target = file.replace(/\.example\.md$/, '.md');
+      return {
+        file,
+        target,
+        // already in use — the UI says so instead of offering a copy that would 409
+        taken: fs.existsSync(path.join(WORKFLOWS, target)),
+        name: fm.name || target.replace(/\.md$/, ''),
+        trigger: fm.trigger || '',
+        appliesTo: fm.applies_to || '',
+        silenceDays: fm.silence_days || '',
+        maxFollowups: fm.max_followups || '',
+      };
+    });
+}
+
 // Only ever a file this directory already lists — the name never reaches the
 // filesystem as the client sent it, so there is no traversal to defend against.
 function workflowPath(file) {
@@ -535,6 +561,44 @@ async function aiRewriteWorkflow(current, instruction) {
     throw new Error(`rewrite did not return a workflow file — claude said: "${out.replace(/\s+/g, ' ').slice(0, 200)}"`);
   }
   return out + (out.endsWith('\n') ? '' : '\n');
+}
+
+// Writing the first one from a sentence, rather than from the blank template.
+// The mechanics (a threshold, a cap, who it applies to) are what a new user has
+// no basis to choose yet, and they are exactly what a model can propose from a
+// description and the user can then argue with in the editor.
+const WORKFLOW_NEW_SYSTEM =
+  'You write one follow-up workflow file for an email triage app, from a one-line description.\n' +
+  'The file is markdown: YAML frontmatter between --- fences, then prose.\n' +
+  'Required frontmatter keys: name (snake_case id), enabled (true), trigger (the plain-English condition the sweep evaluates), ' +
+  'silence_days (integer), max_followups (integer), applies_to (who or what kind of thread — narrow, so the rule cannot over-fire).\n' +
+  'Then prose: a title, "## What the draft must do" as specific bullets, and "## Never" for what would make this follow-up wrong.\n' +
+  'Keep it concrete — a threshold, the move each nudge makes, and how it exits. ' +
+  'Choose sensible numbers where the description gives none, and leave anything only the user could know in [square brackets] rather than inventing it.\n' +
+  'Output ONLY the complete file, starting with --- . No commentary, no code fences.';
+
+function slugify(text) {
+  return String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+}
+
+async function draftWorkflow(description) {
+  const sample = readWorkflowExamples()[0];
+  const out = stripFence(await claudeCLI([
+    WORKFLOW_NEW_SYSTEM,
+    '',
+    '--- AN EXISTING WORKFLOW, FOR SHAPE ONLY ---',
+    sample ? fs.readFileSync(path.join(WORKFLOWS, sample.file), 'utf8') : '(none)',
+    '',
+    '--- WHAT THE USER WANTS ---',
+    description,
+  ].join('\n')));
+  const fm = parseFrontmatter(out);
+  // a refusal or a clarifying question arrives as prose, and would land on disk
+  // as a workflow the sweep then tries to execute
+  if (!/^---\n[\s\S]*?\n---/.test(out) || !fm.name) {
+    throw new Error(`that didn't come back as a workflow — claude said: "${out.replace(/\s+/g, ' ').slice(0, 200)}"`);
+  }
+  return { text: out + (out.endsWith('\n') ? '' : '\n'), slug: slugify(fm.name) || slugify(description) };
 }
 
 const WORKFLOW_TEMPLATE = (name) => `---
@@ -1005,18 +1069,46 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/workflows') {
-    return json(res, 200, { workflows: readWorkflows() });
+    return json(res, 200, { workflows: readWorkflows(), examples: readWorkflowExamples() });
   }
 
-  // create: the slug is the filename, so it is built from scratch out of
-  // [a-z0-9-] rather than sanitised from whatever arrived
+  // Three ways in, because a first workflow and a fifth one want different
+  // things: copy a shipped template, describe one and have Claude write it, or
+  // take the blank form. The slug is the filename, so it is built from scratch
+  // out of [a-z0-9-] rather than sanitised from whatever arrived.
   if (req.method === 'POST' && url.pathname === '/api/workflows') {
-    const { name } = await readBody(req).catch(() => ({}));
-    const slug = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+    const body = await readBody(req).catch(() => ({}));
+    fs.mkdirSync(WORKFLOWS, { recursive: true });
+
+    if (body.from) {
+      const ex = readWorkflowExamples().find((e) => e.file === body.from);
+      if (!ex) return json(res, 404, { error: 'no such example' });
+      if (ex.taken) return json(res, 409, { error: `${ex.target} already exists` });
+      fs.copyFileSync(path.join(WORKFLOWS, ex.file), path.join(WORKFLOWS, ex.target));
+      appendLog({ actor: 'user:ui', event: 'workflow created', detail: `${ex.target} from ${ex.file}` });
+      return json(res, 200, { ok: true, file: ex.target });
+    }
+
+    if (body.describe) {
+      try {
+        const { text, slug } = await draftWorkflow(String(body.describe).trim());
+        if (!slug) return json(res, 500, { error: 'could not name that workflow — try a few more words' });
+        // the model names the rule, so it can collide with one already here
+        let file = `${slug}.md`;
+        for (let n = 2; fs.existsSync(path.join(WORKFLOWS, file)); n += 1) file = `${slug}-${n}.md`;
+        fs.writeFileSync(path.join(WORKFLOWS, file), text);
+        appendLog({ actor: 'claude:cli', event: 'workflow created', detail: `${file}: ${String(body.describe).trim()}` });
+        return json(res, 200, { ok: true, file });
+      } catch (e) {
+        appendLog({ actor: 'server', event: 'workflow draft failed', detail: String(e.message || e) });
+        return json(res, 500, { error: String(e.message || e) });
+      }
+    }
+
+    const slug = slugify(body.name);
     if (!slug) return json(res, 400, { error: 'name a workflow, e.g. "unpaid invoice"' });
     const file = `${slug}.md`;
     if (fs.existsSync(path.join(WORKFLOWS, file))) return json(res, 409, { error: `${file} already exists` });
-    fs.mkdirSync(WORKFLOWS, { recursive: true });
     fs.writeFileSync(path.join(WORKFLOWS, file), WORKFLOW_TEMPLATE(slug));
     appendLog({ actor: 'user:ui', event: 'workflow created', detail: file });
     return json(res, 200, { ok: true, file });
