@@ -61,7 +61,7 @@
      synced line — set on the tabular figures so digits share one width and the
      column stops shivering as the values change. Prose keeps proportional
      figures, which is what it wants. */
-  .date,.tally,.no,.when,.cnt,.thread-row .d,details.thr>summary .d{font-variant-numeric:tabular-nums}
+  .date,.no,.when,.cnt,.thread-row .d,details.thr>summary .d{font-variant-numeric:tabular-nums}
   html{background:var(--paper)}
   body{
     font-family:var(--serif); font-size:var(--t-body); line-height:1.6; color:var(--ink);
@@ -78,12 +78,10 @@
 
   /* ---------- masthead ---------- */
   header{padding-bottom:20px;margin-bottom:6px;border-bottom:1px solid var(--line)}
-  .kicker{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;color:var(--accent)}
+  /* an h3 for the outline; font-weight pinned so the UA's heading bold doesn't restyle it */
+  .kicker{font-family:var(--mono);font-size:var(--t-micro);font-weight:400;letter-spacing:var(--track-caps);text-transform:uppercase;color:var(--accent)}
   .masthead-meta{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px;margin-top:10px}
   .masthead-meta .date{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint)}
-  .tally{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-soft)}
-  .tally b{color:var(--accent)}
-  .masthead-meta .right{display:flex;align-items:baseline;gap:12px}
   /* the sweep runs for minutes, so this button is smaller than a card action —
      it starts work elsewhere rather than clearing the card in front of you */
   #sweep-btn{padding:5px 11px}
@@ -317,13 +315,10 @@
   <button data-theme-set="dark" title="Dark" aria-pressed="false">☾</button>
 </div>
 <header>
-  <div class="kicker">email manager</div>
+  <h3 class="kicker">email manager</h3>
   <div class="masthead-meta">
     <span class="date" id="date"></span>
-    <span class="right">
-      <span class="tally" id="tally"></span>
-      <button id="sweep-btn">sync now</button>
-    </span>
+    <button id="sweep-btn">sync now</button>
   </div>
   <div id="sweep-err"></div>
 </header>
@@ -402,7 +397,7 @@ function renderSynced() {
     : '<span class="send-off" title="create a gmail app password and fill .env (see .env.example) — or say &quot;approve card N&quot; in chat for a gmail draft">send disabled</span>';
   if (!lastSweepAt) { el.innerHTML = `no sweep yet — hit sync now · ${send}`; return; }
   const abs = new Date(lastSweepAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
-  el.innerHTML = `last synced ${esc(ago(lastSweepAt))} · ${esc(abs)} · looks back 7 days · ${send}`;
+  el.innerHTML = `last synced ${esc(abs)} · looks back 7 days · ${send}`;
 }
 
 // The sweep runs server-side and takes minutes, so its state comes from
@@ -664,10 +659,6 @@ function render(state) {
   renderSynced();
   renderSweepRun(state.sweepRun);
 
-  const todo = cards.filter(TABS[0].match).length;
-  if (cards.length && todo === 0) $('#tally').innerHTML = `<b>✓ inbox swept — ${cards.length} handled</b>`;
-  else $('#tally').textContent = `${todo} to do${cards.length ? ` · ${cards.length} total` : ''}`;
-
   if (activeTab !== 'workflows' && !TABS.some(t => t.key === activeTab)) activeTab = 'todo';
   $('#tabs').innerHTML = TABS.map(t => {
     const n = cards.filter(t.match).length;
@@ -839,7 +830,6 @@ async function poll(force) {
 poll();
 loadWorkflows(); // one request at startup so the tab shows a count, not a placeholder
 setInterval(poll, 1500);
-setInterval(renderSynced, 30000); // keep the "last synced Xm ago" fresh between sweeps
 // ---------- theme: light / system / dark, remembered across reloads ----------
 function applyTheme(mode) {
   const root = document.documentElement;
