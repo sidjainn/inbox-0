@@ -438,11 +438,16 @@ function workflowPath(file) {
   return readWorkflows().some((w) => w.file === file) ? path.join(WORKFLOWS, file) : null;
 }
 
-// Flip `enabled:` in place rather than rewriting the frontmatter: the file is
-// the user's, and their comments and key order survive the toggle.
+// Set one frontmatter scalar in place rather than rewriting the block: the file
+// is the user's, and their comments and key order survive the change.
+function fmForce(text, key, value) {
+  const re = new RegExp(`^${key}:.*$`, 'm');
+  if (re.test(text)) return text.replace(re, `${key}: ${value}`);
+  return text.replace(/^---\n/, `---\n${key}: ${value}\n`);
+}
+
 function setEnabled(text, enabled) {
-  if (/^enabled:/m.test(text)) return text.replace(/^enabled:.*$/m, `enabled: ${enabled}`);
-  return text.replace(/^---\n/, `---\nenabled: ${enabled}\n`);
+  return fmForce(text, 'enabled', enabled);
 }
 
 // ---------- AI tweak for a workflow ----------
@@ -461,6 +466,17 @@ function stripFence(text) {
   const t = text.trim();
   const fenced = t.match(/^```(?:markdown|md|yaml)?\n([\s\S]*?)\n```$/);
   return (fenced ? fenced[1] : t).trim();
+}
+
+// Two keys a rewrite may not touch, whatever it was asked for:
+// `enabled` is the switch, which is the user's alone — a rule that turned
+// itself back on would start chasing people on its own — and `name` is the id
+// the follow-up counts on existing cards are recorded against.
+function keepSwitchAndName(before, after) {
+  const b = parseFrontmatter(before);
+  let out = fmForce(after, 'enabled', b.enabled === 'false' ? 'false' : 'true');
+  if (b.name) out = fmForce(out, 'name', b.name);
+  return out;
 }
 
 async function aiRewriteWorkflow(current, instruction) {
@@ -743,10 +759,22 @@ const server = http.createServer(async (req, res) => {
     if (!instruction || !instruction.trim()) return json(res, 400, { error: 'empty instruction' });
     try {
       appendLog({ actor: 'user:ui', event: 'workflow tweak requested', detail: `${file}: ${instruction.trim()}` });
-      const next = await aiRewriteWorkflow(fs.readFileSync(p, 'utf8'), instruction.trim());
+      const before = fs.readFileSync(p, 'utf8');
+      const rewritten = await aiRewriteWorkflow(before, instruction.trim());
+      const next = keepSwitchAndName(before, rewritten);
       fs.writeFileSync(p, next);
-      appendLog({ actor: 'claude:cli', event: 'workflow rewritten', detail: `${file}: ${instruction.trim()}` });
-      return json(res, 200, { ok: true });
+      const overruled = ['enabled', 'name'].filter((k) => parseFrontmatter(rewritten)[k] !== parseFrontmatter(next)[k]);
+      appendLog({
+        actor: 'claude:cli',
+        event: 'workflow rewritten',
+        detail: `${file}: ${instruction.trim()}${overruled.length ? ` (kept existing ${overruled.join(' and ')})` : ''}`,
+      });
+      // say what was ignored: an instruction that quietly doesn't happen is
+      // worse than one that's refused
+      const note = overruled.length
+        ? `everything else applied — ${overruled.join(' and ')} left as ${overruled.includes('enabled') ? 'the switch has it' : 'it was'}`
+        : null;
+      return json(res, 200, { ok: true, note });
     } catch (e) {
       appendLog({ actor: 'server', event: 'workflow tweak failed', detail: String(e.message || e) });
       return json(res, 500, { error: String(e.message || e) });
