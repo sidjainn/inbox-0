@@ -146,9 +146,18 @@
     border:1px solid var(--line);border-radius:999px;padding:2px 9px}
   .tag{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;color:var(--accent)}
   .when{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint);margin-left:auto}
-  .from{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-soft);margin-bottom:4px;overflow-wrap:anywhere}
-  .subject{font-family:var(--serif);font-size:var(--t-lead);font-weight:600;line-height:1.25;letter-spacing:-.01em;margin-bottom:8px}
-  .summary{font-size:var(--t-body);line-height:1.62;color:var(--ink)}
+  /* What to do reads first and biggest. The subject used to hold this slot, but
+     a subject is what the sender chose to call it — half of them are marketing
+     copy — while this is the one line that decides whether the card needs you. */
+  .lead{font-family:var(--serif);font-size:var(--t-lead);font-weight:600;line-height:1.3;
+    letter-spacing:-.01em;margin-bottom:7px;overflow-wrap:anywhere}
+  /* who + what, one line, clipped: enough to recognise the thread, never enough
+     to push the card's decision below the fold. Full text on the tooltip. */
+  .ctx{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-soft);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:7px}
+  .ctx .who{color:var(--ink)}
+  .links{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:9px}
+  .summary{font-size:var(--t-small);line-height:1.6;color:var(--ink-soft)}
 
   .attach{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
   .chip{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-soft);border:1px solid var(--line);
@@ -157,14 +166,6 @@
   .chip:hover{border-color:var(--accent);color:var(--accent)}
   .chip .arrow{color:var(--accent)}
 
-  .proposal{margin-top:14px;padding:12px 15px;border-radius:9px;
-    border-left:3px solid var(--accent);background:var(--accent-soft);font-size:var(--t-small);line-height:1.55}
-  .proposal b{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;
-    color:var(--accent);display:block;margin-bottom:4px}
-  /* On a card that carries a draft the proposal is no longer the answer — the
-     draft is. What's left worth reading is the condition on sending it, so it
-     rides above the draft as a caption instead of claiming a block of its own. */
-  .cond{font-size:var(--t-small);line-height:1.5;color:var(--ink-soft);margin-bottom:9px}
 
   /* the verbatim prompt behind a composed email */
   .asked{margin-top:10px;padding:9px 13px;border-left:2px solid var(--line);color:var(--ink-soft);
@@ -407,6 +408,17 @@ function fromLabel(from) {
   return String(from ?? '').replace(/\s*<[^>]*>/g, '').trim() || from;
 }
 
+// A booking form or payment link inside the proposal is an action, not prose:
+// set at lead size, card 62's URL ran three lines wide. The words stay in the
+// lead, the link becomes a chip you can actually click.
+const URL_RE = /https?:\/\/[^\s)<>"]+/g;
+
+function linkChip(url) {
+  let label = url;
+  try { label = new URL(url).hostname.replace(/^www\./, ''); } catch { /* keep the raw string */ }
+  return `<a class="chip" href="${esc(url)}" target="_blank" rel="noopener">${esc(label)} <span class="arrow">open ↗</span></a>`;
+}
+
 function attachIcon(mime) {
   if (/pdf/.test(mime)) return '📄';
   if (/calendar|ics/.test(mime)) return '📅';
@@ -421,6 +433,11 @@ function cardHtml(c, smtpReady) {
     ? `<div class="stamp ${c.status}">${STAMPS[c.status] || c.status}</div>` : '';
 
   const isCompose = c.kind === 'compose';
+  // the card leads with what to do. That's the proposal — or, on a composed
+  // email, which has none, the line the user typed to produce it.
+  const lead = c.proposal || (isCompose ? c.instruction : '');
+  const leadLinks = lead.match(URL_RE) || [];
+  const leadText = leadLinks.length ? lead.replace(URL_RE, '').trim() : lead;
 
   let draft = '';
   if (c.draft) {
@@ -436,7 +453,6 @@ function cardHtml(c, smtpReady) {
     draft = `
       <div class="draft">
         <div class="label">${isCompose ? 'draft email' : 'draft reply'}</div>
-        ${c.proposal ? `<div class="cond">${esc(c.proposal)}</div>` : ''}
         ${recips}
         <div class="body" contenteditable="${pending}" data-card="${c.id}">${esc(c.draft.body)}</div>
         ${c.status === 'pending' ? `
@@ -496,13 +512,13 @@ function cardHtml(c, smtpReady) {
       <span class="tag">${esc(c.category)}</span>
       <span class="when" title="${esc(whenTitle(c.date))}">${esc(whenLabel(c.date))}</span>
     </div>
-    <div class="from" title="${esc(c.from)}">${esc(fromLabel(c.from))}</div>
-    <div class="subject">${esc(c.subject)}</div>
+    ${leadText ? `<div class="lead">${esc(leadText)}</div>` : ''}
+    ${leadLinks.length ? `<div class="links">${leadLinks.map(linkChip).join('')}</div>` : ''}
+    <div class="ctx" title="${esc(c.from)} — ${esc(c.subject)}"><span class="who">${esc(fromLabel(c.from))}</span> · ${esc(c.subject)}</div>
     <div class="summary">${esc(c.summary)}</div>
-    ${c.instruction ? `<div class="asked"><b>you asked</b>${esc(c.instruction)}</div>` : ''}
+    ${c.instruction && c.instruction !== lead ? `<div class="asked"><b>you asked</b>${esc(c.instruction)}</div>` : ''}
     ${c.attachments?.length ? `<div class="attach">${c.attachments.map(a => `
       <a class="chip" href="https://mail.google.com/mail/u/0/#inbox/${c.threadId}" target="_blank" rel="noopener">${attachIcon(a.mimeType)} ${esc(a.filename)} <span class="arrow">open in gmail ↗</span></a>`).join('')}</div>` : ''}
-    ${!c.draft && c.proposal ? `<div class="proposal"><b>proposed</b>${esc(c.proposal)}</div>` : ''}
     ${draft}
     ${threads}
     ${actions}
