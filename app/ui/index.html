@@ -92,9 +92,10 @@
   /* narrow screens: the tab bar fills that top-right corner, so move out of its way */
   @media (max-width:640px){ .theme{top:auto;bottom:16px;right:16px} }
 
-  .smtp-note{font-family:var(--mono);font-size:var(--t-mono);line-height:1.65;border:1px solid var(--warn);
-    color:var(--warn);background:var(--warn-soft);padding:9px 13px;margin-top:18px;border-radius:7px}
-  .smtp-note.ok{border-color:transparent;color:var(--ok);background:var(--ok-soft)}
+  /* send state rides on the synced line — it's one more fact about the page's
+     readiness, not a banner worth its own block */
+  .date .send-ok{color:var(--ok)}
+  .date .send-off{color:var(--accent)}
 
   /* ---------- compose ---------- */
   #compose{display:flex;gap:8px;margin:18px 0 4px}
@@ -283,7 +284,6 @@
     </span>
   </div>
   <div id="sweep-err"></div>
-  <div class="smtp-note" id="smtp-note" hidden></div>
 </header>
 
 <div id="compose">
@@ -329,6 +329,7 @@ function fmtDate(iso) {
 }
 
 let lastSweepAt = null;
+let smtpReady = false; // renderSynced runs on its own timer too, so it needs this outside render()
 
 function ago(iso) {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
@@ -354,9 +355,12 @@ function whenTitle(iso) {
 
 function renderSynced() {
   const el = $('#date');
-  if (!lastSweepAt) { el.textContent = 'no sweep yet — say "run a sweep" in chat'; return; }
+  const send = smtpReady
+    ? '<span class="send-ok">send enabled</span>'
+    : '<span class="send-off" title="create a gmail app password and fill .env (see .env.example) — or say &quot;approve card N&quot; in chat for a gmail draft">send disabled</span>';
+  if (!lastSweepAt) { el.innerHTML = `no sweep yet — hit sync now · ${send}`; return; }
   const abs = new Date(lastSweepAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
-  el.textContent = `last synced ${ago(lastSweepAt)} · ${abs} · looks back 7 days`;
+  el.innerHTML = `last synced ${esc(ago(lastSweepAt))} · ${esc(abs)} · looks back 7 days · ${send}`;
 }
 
 // The sweep runs server-side and takes minutes, so its state comes from
@@ -495,7 +499,8 @@ function cardHtml(c, smtpReady) {
 
 function render(state) {
   lastState = state;
-  const { cards, sweep, smtpReady } = state;
+  const { cards, sweep } = state;
+  smtpReady = Boolean(state.smtpReady);
   lastSweepAt = sweep?.startedAt || null;
   renderSynced();
   renderSweepRun(state.sweepRun);
@@ -503,11 +508,6 @@ function render(state) {
   const todo = cards.filter(TABS[0].match).length;
   if (cards.length && todo === 0) $('#tally').innerHTML = `<b>✓ inbox swept — ${cards.length} handled</b>`;
   else $('#tally').textContent = `${todo} to do${cards.length ? ` · ${cards.length} total` : ''}`;
-
-  const note = $('#smtp-note');
-  note.hidden = false;
-  if (smtpReady) { note.classList.add('ok'); note.textContent = 'send: armed — replies go out from this page over gmail smtp'; }
-  else { note.classList.remove('ok'); note.textContent = 'send: disabled — create a gmail app password and fill .env (see .env.example). fallback: "approve card N" in chat → gmail draft.'; }
 
   if (!TABS.some(t => t.key === activeTab)) activeTab = 'todo';
   $('#tabs').innerHTML = TABS.map(t => {
