@@ -315,6 +315,7 @@
   .wf-pair input{width:72px;text-align:center}
   .wf-pair span{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint)}
   .wf-kept{grid-column:2;font-family:var(--mono);font-size:var(--t-micro);color:var(--ink-faint)}
+  .wf-note{font-family:var(--mono);font-size:var(--t-mono);color:var(--warn);margin-bottom:14px}
 
   .wf-body{margin-top:14px;border:1px solid var(--line);border-radius:9px;background:var(--card-2);
     padding:16px 19px;font-size:var(--t-small);line-height:1.65;outline:none;
@@ -508,11 +509,20 @@ let workflows = null;
 let editingWf = null; // file open in the editor; a repaint while it's set would eat the typing
 let wfSource = null;  // that file shown as raw markdown instead of the form
 let wfErr = '';
+let wfNote = ''; // something the app did differently from what was asked, said out loud
 
 async function loadWorkflows() {
   const r = await fetch('/api/workflows').catch(() => null);
-  const out = r ? await r.json().catch(() => ({})) : {};
-  workflows = out.workflows || [];
+  const out = r && r.ok ? await r.json().catch(() => null) : null;
+  // A request that didn't come back means "unknown", not "none". This used to
+  // fall through to [], so a restarting server — or any blip during a save —
+  // emptied the tab and left it empty, with nothing scheduled to fill it again.
+  if (out && Array.isArray(out.workflows)) {
+    workflows = out.workflows;
+  } else {
+    wfErr = 'could not reach the server — this is the last list it gave';
+    if (workflows === null) workflows = [];
+  }
   if (lastState) render(lastState); // refreshes the tab count
   if (activeTab === 'workflows') renderWorkflows(true); // fresh data always repaints, editor or not
 }
@@ -764,6 +774,7 @@ function renderWorkflows(force) {
       <button id="wf-create">create</button>
     </div>
     ${wfErr ? `<div class="err">✕ ${esc(wfErr)}</div>` : ''}
+    ${wfNote ? `<div class="wf-note">· ${esc(wfNote)}</div>` : ''}
     ${list}`;
 }
 
@@ -782,6 +793,7 @@ function composeWorkflow(file) {
 
 async function saveWorkflow(file, body) {
   wfErr = '';
+  wfNote = '';
   const r = await fetch(`/api/workflow/${encodeURIComponent(file)}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   }).catch(() => null);
@@ -816,6 +828,7 @@ async function tweakWorkflow(file) {
     return;
   }
   editingWf = file; // land in the editor so the rewrite is read before it fires
+  wfNote = out.note || ''; // e.g. the switch overruled an "enable it" in the instruction
   loadWorkflows();
 }
 
@@ -1075,7 +1088,10 @@ document.addEventListener('click', (e) => {
     activeTab = tab.dataset.tab;
     editingWf = null;
     wfSource = null;
-    if (activeTab === 'workflows' && workflows === null) loadWorkflows();
+    wfNote = '';
+    // refetch every time, not just the first: the files change under this cache
+    // — a sweep, another window, an edit — and a stale list is a wrong list
+    if (activeTab === 'workflows') loadWorkflows();
     if (lastState) render(lastState);
     return;
   }
@@ -1083,7 +1099,7 @@ document.addEventListener('click', (e) => {
   const wfEdit = e.target.closest('button[data-wf-edit]');
   if (wfEdit) { editingWf = wfEdit.dataset.wfEdit; wfSource = null; renderWorkflows(true); return; }
   const wfCancel = e.target.closest('button[data-wf-cancel]');
-  if (wfCancel) { editingWf = null; wfSource = null; renderWorkflows(true); return; }
+  if (wfCancel) { editingWf = null; wfSource = null; wfNote = ''; renderWorkflows(true); return; }
   const wfSrc = e.target.closest('button[data-wf-source]');
   if (wfSrc) {
     // switching view mid-edit would drop whatever is in the other one, so carry
