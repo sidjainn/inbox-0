@@ -44,7 +44,7 @@ Five steps, split along one line: **Claude does what it can do, and asks for wha
 |---|---|
 | **Connections** | *Claude checks.* One real call each to Gmail, Calendar and Drive — a connector that lists as enabled can still refuse the call. If one fails you get the three clicks that fix it. |
 | **Your writing voice** | *Claude does it.* One button reads 25–40 of your own sent emails and writes `voice/voice.md` — the patterns, never the content. If it can't reach Gmail it writes nothing and says so, rather than guessing a voice every later draft would be written against. |
-| **Sending & archiving** | *You do it, the app verifies it.* Create the Gmail app password, paste it into `.env`, and hit verify: it authenticates against SMTP and IMAP and translates Gmail's refusal into the fix. |
+| **Sending & archiving** | *You create it, the app stores and verifies it.* Create the Gmail app password, paste it into the form; the app writes `.env` and authenticates against SMTP and IMAP in the same request, translating Gmail's refusal into the fix. |
 | **The daily routine** | *Claude sets it up.* Pick a time and it creates a routine on the `inbox-sweep` skill — Claude's own schedule, so it runs whether or not this page is open. |
 | **Workflows** | *Later.* A pointer to the Workflows tab; the sweep works without any. |
 
@@ -54,10 +54,13 @@ The screen opens itself only on an install with no cards behind it, once, and ne
 
 Step 3 above, in full. One Gmail app password powers **both** Send (SMTP) and Archive (IMAP). Claude's Gmail connector has no send tool, and the local server can't call the connector — so both are done by the app on your click:
 
-1. Google Account → Security → 2-Step Verification → **App passwords** → create one named `inbox-sweep`
+1. Google Account → Security → 2-Step Verification → **App passwords** → create one named `inbox-sweep`. Only you can do this.
 2. Gmail → Settings → Forwarding and POP/IMAP → **Enable IMAP** (needed for Archive; Send works without it)
-3. `cp .env.example .env` and paste the password in — **you** do this; Claude never reads it
-4. Restart the server, then hit **verify it works** on the setup screen
+3. Paste it into Setup → **sending & archiving** → **save and verify**
+
+That last step writes `.env` (chmod 600, gitignored) and authenticates against SMTP and IMAP in the same request, so a password that doesn't work says so immediately rather than on your first Send. Nothing to restart — `.env` is read fresh on every send and archive. Afterwards the screen shows the shape of the password and the account it authenticated as, never the value; **replace it** and **forget it** are next to it. `.env.example` is still there if you'd rather write the file yourself.
+
+Claude never reads `.env` — only the server does, to talk to Gmail. And the server listens on loopback only (`HOST` to change that), because these routes act on your mail without a credential of their own.
 
 Without `.env` nothing breaks, it just degrades gracefully: Send is disabled (say `approve card N` → Claude makes a Gmail draft you send), and Archive queues locally (say `apply archives` → Claude archives via the connector).
 
