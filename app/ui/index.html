@@ -298,7 +298,13 @@
   .pill{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;
     border:1px solid currentColor;border-radius:999px;padding:3px 9px;margin-left:auto}
   .pill.ok{color:var(--ok)} .pill.todo{color:var(--accent)}
-  .pill.busy{color:var(--warn)} .pill.opt{color:var(--ink-faint)}
+  .pill.busy{color:var(--warn)} .pill.opt{color:var(--ink-faint)} .pill.wait{color:var(--warn)}
+  /* text the user is meant to take somewhere else and paste — set as the block
+     it will become, wrapped rather than scrolled so all of it is visible before
+     it's copied */
+  .paste{margin-top:14px;padding:14px 16px;border:1px solid var(--line);border-left:3px solid var(--accent);
+    border-radius:9px;background:var(--card-2);font-family:var(--mono);font-size:var(--t-mono);
+    line-height:1.65;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
   .why{font-size:var(--t-small);line-height:1.65;color:var(--ink-soft);margin-top:9px}
   .why b{color:var(--ink);font-weight:600}
   .why code{font-family:var(--mono);font-size:.9em;background:var(--card-2);padding:1px 5px;border-radius:4px;color:var(--ink)}
@@ -660,7 +666,7 @@ function setupDone() {
 }
 
 function pill(state) {
-  const label = { ok: 'done', busy: 'working', todo: 'needs you', opt: 'optional' }[state];
+  const label = { ok: 'done', busy: 'working', todo: 'needs you', opt: 'optional', wait: 'waiting' }[state];
   return `<span class="pill ${state}">${label}</span>`;
 }
 
@@ -813,29 +819,36 @@ function sendingStep() {
 
 function routineStep() {
   const s = setup.schedule || {};
-  const job = s.job;
-  // wanted but not there is its own state, and the loudest one: the user asked
-  // for the routine and no routine exists
-  const failed = s.wanted && !s.enabled && s.checkedAt;
-  const state = job?.running ? 'busy' : (s.enabled ? 'ok' : (failed ? 'todo' : 'opt'));
+  // Confirmed means it has actually fired here. Added-but-not-yet-fired is its
+  // own state and says so — this is the one step the app can't prove on demand,
+  // so it waits for the morning rather than calling itself done.
+  const state = s.enabled ? 'ok' : (s.added ? 'wait' : 'opt');
+  const at = new Date(`2000-01-01T${s.time || '09:00'}`).toLocaleTimeString('en-IN',
+    { hour: 'numeric', minute: '2-digit', hour12: true });
   return stepHtml(4, 'the daily routine', state, `
     <div class="why">A <b>routine in Claude</b>, pointed at this project's <code>inbox-sweep</code> skill: every morning it runs the same sweep <b>Sync now</b> runs — fetch the last 7 days, clear anything you handled in Gmail, triage what's left, draft the replies — so the cards are waiting before you open the page. It's Claude's own schedule, not this app's, so it doesn't depend on this page being open.</div>
-    <div class="why">Pick a time and Claude sets it up. You're approving it, not writing it.</div>
+    ${s.enabled ? `<div class="checks">
+      <div class="check" data-ok="yes"><span class="dot"></span><span class="what">${esc(s.name)}</span>
+        <span class="said">confirmed — it swept on its own ${esc(whenAgo(s.confirmedAt))}</span></div>
+    </div>
+    <div class="note">Nothing more to do — this is the routine reporting its own run, not a setting. Change the time in Claude → Code → Routines if you want it earlier.</div>` : `
+    <div class="why"><b>This is the one step Claude can't do for you</b>, and not for lack of trying: the scheduler a headless run can reach dies with the run, and the other one lives in a cloud environment that can't see this folder. Local routines are created in the Claude app, so the app writes the routine and you paste it in — two clicks.</div>
     <div class="actions">
       <input type="time" id="setup-time" value="${esc(s.time || '09:00')}" aria-label="time of the daily sweep">
-      <button class="${s.enabled ? '' : 'primary'} ${job?.running ? 'working' : ''}" data-setup-schedule ${job?.running ? 'disabled' : ''}>
-        ${job?.running ? 'asking claude…' : (s.enabled ? 'change the time' : 'set up the routine')}</button>
-      ${s.enabled || failed ? `<button data-setup-schedule-off ${job?.running ? 'disabled' : ''}>${s.enabled ? 'turn it off' : 'never mind'}</button>` : ''}
+      <button data-setup-time>use this time</button>
+      <button class="primary" data-copy-routine>copy the routine</button>
     </div>
-    ${s.enabled ? `<div class="checks">
-      <div class="check" data-ok="yes"><span class="dot"></span><span class="what">${esc(s.routine.name || 'routine')}</span>
-        <span class="said">${esc(s.routine.cron || `daily at ${s.time}`)}${s.checkedAt ? ` <span class="need">· set up ${whenAgo(s.checkedAt)}</span>` : ''}</span></div>
-    </div>` : ''}
-    ${job?.error ? `<div class="err">✕ nothing is scheduled — ${esc(job.error)}</div>` : ''}
-    ${failed && !job?.running ? `
-    ${!job?.error && s.note ? `<div class="note">nothing is scheduled — claude said: <i>${esc(s.note)}</i></div>` : ''}
-    <div class="note">Not every Claude install lets a headless run create a routine. Say <i>set up the daily routine</i> in the chat beside this page and Claude will do it there, where it has the tool.</div>` : ''}
-    ${!s.enabled && !failed ? '<div class="note">Optional — you can always sweep by hand with Sync now.</div>' : ''}`);
+    <pre class="paste" id="routine-text">${esc(s.prompt || '')}</pre>
+    <ol class="guide">
+      <li>In Claude, open <b>Code → Routines</b>.</li>
+      <li>Paste the text above into <b>“What do you want automated?”</b> and save it as a daily routine at <b>${esc(at)}</b>.</li>
+      <li>That's it. This step turns green by itself the first morning the routine actually sweeps — it doesn't take your word for it.</li>
+    </ol>
+    <div class="actions">
+      <button ${s.added ? '' : 'class="primary"'} data-setup-schedule>${s.added ? 'added — waiting for its first run' : "I've added it"}</button>
+      ${s.added ? '<button data-setup-schedule-off>never mind</button>' : ''}
+    </div>
+    <div class="note">Optional — Sync now sweeps by hand any time. Note that a local routine only runs while your machine is awake.</div>`}`);
 }
 
 function workflowsStep() {
@@ -1589,10 +1602,21 @@ document.addEventListener('click', (e) => {
       fromName: $('#cred-name')?.value,
     }, 'saving and checking…');
   }
+  const setupTime = e.target.closest('button[data-setup-time]');
+  if (setupTime) return setupPost('/api/setup/schedule', { added: setup?.schedule?.added, time: $('#setup-time')?.value }, setupTime);
   const setupSched = e.target.closest('button[data-setup-schedule]');
-  if (setupSched) return setupPost('/api/setup/schedule', { enabled: true, time: $('#setup-time')?.value }, setupSched);
+  if (setupSched) return setupPost('/api/setup/schedule', { added: true, time: $('#setup-time')?.value }, setupSched);
   const setupSchedOff = e.target.closest('button[data-setup-schedule-off]');
-  if (setupSchedOff) return setupPost('/api/setup/schedule', { enabled: false, time: $('#setup-time')?.value }, setupSchedOff);
+  if (setupSchedOff) return setupPost('/api/setup/schedule', { added: false, time: $('#setup-time')?.value }, setupSchedOff);
+  const copyRoutine = e.target.closest('button[data-copy-routine]');
+  if (copyRoutine) {
+    // the whole point of this step is that pasting it is the easy part
+    navigator.clipboard.writeText($('#routine-text')?.textContent || '').then(() => {
+      copyRoutine.textContent = 'copied ✓';
+      setTimeout(() => { copyRoutine.textContent = 'copy the routine'; }, 2000);
+    }, () => { copyRoutine.textContent = 'select it and copy'; });
+    return;
+  }
   const setupDismiss = e.target.closest('button[data-setup-dismiss]');
   if (setupDismiss) return setupPost('/api/setup/dismiss', { dismissed: true }, setupDismiss);
   if (e.target.closest('#wf-create')) return createFromInput();

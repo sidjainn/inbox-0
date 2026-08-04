@@ -73,7 +73,7 @@ Three files supply everything a good draft needs. Load all three at the start of
 
 9. **Write state.**
    - One file per card: `state/cards/card-NN.json` (zero-padded id).
-   - Overwrite `state/sweep.json` with `{sweepId, startedAt, windowDays:7, windowFrom, threadsSeen, newCards, newslettersSkipped, dedupSkipped, threadsExcluded, cards}`. Use a fresh `sweepId` (e.g. today's date, add a suffix for a second run same day).
+   - Overwrite `state/sweep.json` with `{sweepId, startedAt, windowDays:7, windowFrom, threadsSeen, newCards, newslettersSkipped, dedupSkipped, threadsExcluded, cards}`. Add `"trigger": "routine"` **only** when the run was started by the daily routine (its prompt asks for it) — that field is how the setup screen confirms the routine is really firing, so never set it on a manual or chat-started sweep. Use a fresh `sweepId` (e.g. today's date, add a suffix for a second run same day).
    - Append one line per action to `state/log.jsonl` (`{ts, actor:"claude", event, ...}`).
 
 9b. **Follow-up workflows.** Beyond the inbox, check what's gone quiet and raise follow-up cards.
