@@ -47,7 +47,7 @@ Five steps, split along one line: **Claude does what it can do, and asks for wha
 | Step | Who does it |
 |---|---|
 | **Connections** | *Claude checks.* Whether the CLI is signed in — a separate login from the Claude app, and `--version` answers without it — then one real call each to Gmail, Calendar and Drive, since a connector that lists as enabled can still refuse the call. Whichever is missing, you get the steps that fix it. |
-| **Your writing voice** | *Claude does it.* One button reads 25–40 of your own sent emails and writes `voice/voice.md` — the patterns, never the content. If it can't reach Gmail it writes nothing and says so, rather than guessing a voice every later draft would be written against. |
+| **Your voice and context** | *Claude does it.* One button reads 25–40 of your own sent emails and writes all three context files — `voice/voice.md`, `context/people.md`, `context/me.md` — recording the patterns, never the content. If it can't reach Gmail it writes nothing and says so, rather than guessing a voice every later draft would be written against. |
 | **Sending & archiving** | *You create it, the app stores and verifies it.* Create the Gmail app password, paste it into the form; the app writes `.env` and authenticates against SMTP and IMAP in the same request, translating Gmail's refusal into the fix. |
 | **The daily routine** | *The app writes it, Claude in the chat creates it.* Paste the composed routine into a Claude chat — the Routines tab's own box only makes cloud routines, which can't see this folder. Then set it to **Auto**; the step confirms itself the first morning the routine sweeps. |
 | **Workflows** | *Later.* A pointer to the Workflows tab; the sweep works without any. |
@@ -187,7 +187,9 @@ Each live rule is listed with its trigger and cadence, and has three verbs:
 
 `README.md` and the committed `*.example.md` templates aren't listed: the sweep never runs them. Every change lands in `log.jsonl` like any other mutation.
 
-Claude can build the first three for you — `voice.md` is a button on the setup screen, and the other two are a sentence in chat: *"build people.md from my threads"*. Every one of these ships a committed `.example.md` template; the real files are gitignored because they name real people, and workflows real Drive IDs. Copy a template, drop the `.example`, fill it in.
+Claude writes the first three for you — one button on the setup screen does all three from one read of your sent mail, and a sentence in chat redoes any single one later (*"rebuild people.md from my threads"*). `me.md` is the one worth reading closely: email shows less about what you're building than the other two, so it's the most likely to be thin. Every one of these ships a committed `.example.md` template; the real files are gitignored because they name real people, and workflows real Drive IDs. Copy a template, drop the `.example`, fill it in — or let the button do it and edit from there.
+
+A sweep without them still works; it just drafts carefully around everything it doesn't know. The first routine run on a fresh install says so in its own summary.
 
 Workflows are the one people tune most. `workflows/cold-outreach.md`, for instance, sets a 3-day silence threshold, caps at two nudges, insists the follow-up carry something new rather than "just bumping this", and can attach a Drive file (a pilot signup form, a deck) for the draft to offer. Change a number, change the behaviour — or set `enabled: false` in its frontmatter to switch a workflow off without deleting it.
 

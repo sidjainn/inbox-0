@@ -31,7 +31,7 @@ The UI's **Sync now** button runs the same skill headlessly (`POST /api/sweep` �
 
 ## Setting up
 
-A new install lands on the **Setup** tab, which checks what it claims: the connector probe, the voice pass and the sending check each make the real call rather than reporting a setting. Two of its buttons shell out to `claude -p` the way Sync now does, each with its own narrow allow-list (`/api/setup/connectors`, `/api/setup/voice`).
+A new install lands on the **Setup** tab, which checks what it claims: the connector probe, the context pass and the sending check each make the real call rather than reporting a setting. Two of its buttons shell out to `claude -p` the way Sync now does, each with its own narrow allow-list (`/api/setup/connectors`, `/api/setup/context`). The context pass writes all three files the sweep drafts from — `voice/voice.md`, `context/people.md`, `context/me.md` — in one read of the sent mail, because a draft is only as good as the weakest of them.
 
 Everything headless here goes through `claude -p`, which has **its own login** — the Claude app being signed in does not sign in the CLI, and `claude --version` answers either way. That's why step 1 probes with a real run: an install that looks complete and can't do anything is the failure this screen exists to catch. A job that fails on auth says so in words, with the absolute path to the binary (`~/.local/bin` is usually not on the shell's PATH).
 
