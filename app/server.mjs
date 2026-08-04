@@ -899,19 +899,23 @@ const VOICE_PROMPT = [
 
 const ROUTINE_NAME = 'inbox-sweep-daily';
 
-// The first two lines are a guard, not preamble. Pasted into Claude's Routines
-// box, a routine defaults to running in the cloud — on a Linux box that has
-// never seen this folder, this skill or this inbox. The failure it produces
-// ("/Users/…/inbox-0 doesn't exist in this environment") reads like the path is
-// wrong rather than the machine, so the routine says which machine it belongs
-// on and stops rather than guessing.
+// Written to be pasted into an ordinary Claude chat, which is the one place
+// that makes a *local* routine: the Routines tab's "what do you want automated"
+// box only produces cloud ones, and a cloud routine runs on a host that has
+// never seen this folder, this skill or this inbox.
+//
+// The first line is therefore an instruction to the chat, and the paragraph
+// after it is a guard for the routine itself — because the failure a
+// misplaced run produces ("/Users/…/inbox-0 doesn't exist in this environment")
+// reads as a wrong path rather than a wrong machine, and sends the reader off
+// fixing the wrong thing.
 function routineText(time) {
-  // one line per paragraph — it wraps in the box it's shown in and in the box
-  // it's pasted into, and never breaks mid-sentence in either
+  // one line per paragraph — it wraps cleanly in the box it's read in and the
+  // box it's pasted into, and never breaks mid-sentence in either
   return [
-    `Every day at ${time}, run the inbox-sweep skill in ${ROOT}.`,
+    `Make a local routine — not a cloud one: every day at ${time}, run the inbox-sweep skill in ${ROOT}.`,
     '',
-    `This routine has to run locally on ${os.hostname()}, where the mail and the cards are. If ${ROOT} does not exist, you are in the wrong environment: stop, change nothing, and say that this needs to be a Local routine rather than a Cloud one.`,
+    `It has to run locally on ${os.hostname()}, where the mail and the cards are. If ${ROOT} does not exist, you are in the wrong environment: stop, change nothing, and say that this needs to be a local routine rather than a cloud one.`,
     '',
     `Otherwise cd ${ROOT}, invoke the \`inbox-sweep\` skill and follow its procedure end to end, so the cards are ready before the inbox is opened. Do not send email. Set "trigger": "routine" in state/sweep.json so the app can confirm this run came from here. Finish with the one-line summary the skill asks for.`,
   ].join('\n');

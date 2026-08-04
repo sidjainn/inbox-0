@@ -832,7 +832,7 @@ function routineStep() {
         <span class="said">confirmed — it swept on its own ${esc(whenAgo(s.confirmedAt))}</span></div>
     </div>
     <div class="note">Nothing more to do — this is the routine reporting its own run, not a setting. Change the time in Claude → Code → Routines if you want it earlier.</div>` : `
-    <div class="why"><b>This is the one step Claude can't do for you</b>, and not for lack of trying: the scheduler a headless run can reach dies with the run, and the other one lives in a cloud environment that can't see this folder. Local routines are created in the Claude app, so the app writes the routine and you paste it in — two clicks.</div>
+    <div class="why">The app writes the routine; <b>Claude in the chat creates it</b>. That's the only route that produces a <i>local</i> routine — the buttons here shell out to a headless run whose scheduler dies with the run, and the <b>Routines</b> tab's own box only makes <b>Cloud</b> routines, which run on Anthropic's servers and have never seen this folder, your mail or this skill.</div>
     <div class="actions">
       <input type="time" id="setup-time" value="${esc(s.time || '09:00')}" aria-label="time of the daily sweep">
       <button data-setup-time>use this time</button>
@@ -840,12 +840,12 @@ function routineStep() {
     </div>
     <pre class="paste" id="routine-text">${esc(s.prompt || '')}</pre>
     <ol class="guide">
-      <li>In Claude, open <b>Code → Routines</b>.</li>
-      <li>Paste the text above into <b>“What do you want automated?”</b> and save it as a daily routine at <b>${esc(at)}</b>.</li>
-      <li><b>Make it a Local routine, not a Cloud one.</b> If the routine shows a <b>☁ Cloud</b> badge, open its details and switch it to run on this machine — or delete it and add it again as local. A Cloud run happens on Anthropic's servers, which have never seen this folder, your mail or this skill, so it can only fail.</li>
+      <li><b>Paste it into an ordinary Claude chat</b> — not into the box on the Routines tab. That box makes Cloud routines only; the chat makes a local one, on this machine.</li>
+      <li>In <b>Code → Routines</b>, open the new routine and set its permissions to <b>Auto</b>. New routines default to <b>Manual</b>, which means the ${esc(at)} run stops at its first tool call and waits for you to approve it — which is not a routine.</li>
+      <li>While you're there, run it once by hand. That gets the Gmail and Calendar approvals out of the way with you watching, instead of at ${esc(at)} with nobody there.</li>
       <li>That's it. This step turns green by itself the first morning the routine actually sweeps — it doesn't take your word for it.</li>
     </ol>
-    <div class="note">The routine text says the same thing to Claude: run in the wrong place and it stops and tells you, rather than half-running. A local routine only fires while your machine is awake — that's the trade for it being able to reach your files at all.</div>
+    <div class="note">The routine text carries the same instruction, so a run that lands in the wrong environment stops and says which machine it belongs on rather than half-running. A local routine fires while the Claude app is running — if it's closed at ${esc(at)}, the run happens at next launch.</div>
     <div class="actions">
       <button ${s.added ? '' : 'class="primary"'} data-setup-schedule>${s.added ? 'added — waiting for its first run' : "I've added it"}</button>
       ${s.added ? '<button data-setup-schedule-off>never mind</button>' : ''}
