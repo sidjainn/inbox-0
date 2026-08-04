@@ -16,6 +16,7 @@ Claude-native inbox app. Claude does the reading/triage/drafting and mutates sta
 | `state/setup.json` | What the setup screen has checked and armed — connector probe result, sending check, daily schedule, dismissal |
 | `app/server.mjs` | UI on :4177, card actions, SMTP send, IMAP archive + reply-threading lookup, the setup checks and the daily timer |
 | `app/prune.mjs` | Deletes cards cleared more than 7 days ago |
+| `bin/js` | Finds a JS runtime (node or bun, incl. version managers) and runs a script with it |
 | `.env` | Gmail app password + display name — written by the Setup tab or by hand, read by the server on every send/archive. **Claude never reads it**: never open it, never echo it, never commit it |
 
 **Don't restate the sweep procedure here.** It lived in this file once and immediately drifted out of sync with the skill. One owner per fact: procedure and schema in the skill, workflows in `workflows/`, orientation here.
@@ -23,6 +24,8 @@ Claude-native inbox app. Claude does the reading/triage/drafting and mutates sta
 ## Running a sweep
 
 Say "run a sweep" / "sweep again" → invoke the **`inbox-sweep` skill** and follow it. Start the server first if needed (`preview_start` name `inbox-sweep`, http://localhost:4177).
+
+**Always start it through `bin/js app/server.mjs`, never `node` directly**, and run `sh bin/js app/prune.mjs` for the pruner. There are no packages to install, so a start that fails is a missing *runtime*, not a missing dependency — and `bin/js` already looked in every place node hides (PATH, Homebrew, MacPorts, nvm, volta, fnm, asdf, mise, `~/.bun`) before saying so. **Read its message and pass it on; don't go hunting through the filesystem.** Installing a runtime is the user's call — offer the command, don't run it.
 
 The UI's **Sync now** button runs the same skill headlessly (`POST /api/sweep` → `claude -p` with a read-only Gmail/Calendar allow-list). Same state files, so a sweep may already be in flight when the user asks for one — check `sweepRun` in `/api/state` before starting a second. The **daily routine** on the Setup tab fires that same path on a server timer, so a scheduled run can be in flight too.
 

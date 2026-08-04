@@ -31,10 +31,14 @@ Gmail ──> Claude (sweep: triage + draft) ──> state/cards/*.json ──> 
 ```bash
 # 1. clone, then open the folder in Claude Code
 # 2. start the server (or let Claude do it)
-node app/server.mjs        # http://localhost:4177
+bin/js app/server.mjs      # http://localhost:4177
 ```
 
-A fresh install opens on the **Setup** tab and walks you through the rest. Requires Node 18+ and the Gmail + Google Calendar connectors enabled in Claude. No npm install — the server has **zero dependencies** (`node:http`, `node:tls`, `node:child_process`).
+A fresh install opens on the **Setup** tab and walks you through the rest.
+
+**There is nothing to install first.** No `npm install`, no lockfile, no `node_modules` — `app/server.mjs` imports only built-in modules (`node:http`, `node:tls`, `node:child_process`), and SMTP and IMAP are hand-rolled over `node:tls`. The one thing it needs is a JavaScript runtime, and `bin/js` finds it: Node 18+ or Bun, on `PATH` or wherever nvm, volta, fnm, asdf, mise, Homebrew or MacPorts put it. That matters because Claude Code and most editors spawn non-interactive shells that never source your `~/.zshrc`, so a machine with a perfectly good nvm-installed node looks empty to a plain `node app/server.mjs`. If there really is no runtime, `bin/js` says so and gives you the one command that fixes it; if node is somewhere unusual, `JS_RUNTIME=/path/to/node bin/js app/server.mjs`.
+
+You'll also want the Gmail + Google Calendar connectors enabled in Claude — the Setup tab checks those for you.
 
 ### The setup screen
 
@@ -129,7 +133,7 @@ Click **Sync now** once before the first scheduled run so the Gmail + Calendar c
 
 ### Or hit Sync now
 
-**Sync now**, next to the tally in the masthead, runs a sweep on demand — same skill, same procedure, no chat required. The server shells out to `claude -p` with a narrow tool allow-list: Gmail and Calendar **reads**, writes confined to `state/`, `voice/` and `context/`, and the only shell command it may run is `node app/prune.mjs`. Nothing in an email can talk it into more than that.
+**Sync now**, next to the tally in the masthead, runs a sweep on demand — same skill, same procedure, no chat required. The server shells out to `claude -p` with a narrow tool allow-list: Gmail and Calendar **reads**, writes confined to `state/`, `voice/` and `context/`, and the only shell command it may run is `sh bin/js app/prune.mjs`. Nothing in an email can talk it into more than that.
 
 The button reads **sweeping…** until the run ends, and that state lives on the server — reload the page and it's still sweeping. Cards appear as they're written. A run takes a few minutes; a second click while one is in flight is refused rather than queued. If the sweep fails, the reason appears under the masthead.
 
