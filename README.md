@@ -38,7 +38,7 @@ A fresh install opens on the **Setup** tab and walks you through the rest.
 
 **There is nothing to install first.** No `npm install`, no lockfile, no `node_modules` — `app/server.mjs` imports only built-in modules (`node:http`, `node:tls`, `node:child_process`), and SMTP and IMAP are hand-rolled over `node:tls`. The one thing it needs is a JavaScript runtime, and `bin/js` finds it: Node 18+ or Bun, on `PATH` or wherever nvm, volta, fnm, asdf, mise, Homebrew or MacPorts put it. That matters because Claude Code and most editors spawn non-interactive shells that never source your `~/.zshrc`, so a machine with a perfectly good nvm-installed node looks empty to a plain `node app/server.mjs`. If there really is no runtime, `bin/js` says so and gives you the one command that fixes it; if node is somewhere unusual, `JS_RUNTIME=/path/to/node bin/js app/server.mjs`.
 
-You'll also want the Gmail + Google Calendar connectors enabled in Claude — the Setup tab checks those for you.
+You'll also want the Gmail + Google Calendar connectors enabled in Claude, and the **`claude` CLI signed in** — that's a separate login from the Claude app, and it's what every button here shells out to. The Setup tab checks both for you and says which one is missing.
 
 ### The setup screen
 
@@ -46,7 +46,7 @@ Five steps, split along one line: **Claude does what it can do, and asks for wha
 
 | Step | Who does it |
 |---|---|
-| **Connections** | *Claude checks.* One real call each to Gmail, Calendar and Drive — a connector that lists as enabled can still refuse the call. If one fails you get the three clicks that fix it. |
+| **Connections** | *Claude checks.* Whether the CLI is signed in — a separate login from the Claude app, and `--version` answers without it — then one real call each to Gmail, Calendar and Drive, since a connector that lists as enabled can still refuse the call. Whichever is missing, you get the steps that fix it. |
 | **Your writing voice** | *Claude does it.* One button reads 25–40 of your own sent emails and writes `voice/voice.md` — the patterns, never the content. If it can't reach Gmail it writes nothing and says so, rather than guessing a voice every later draft would be written against. |
 | **Sending & archiving** | *You create it, the app stores and verifies it.* Create the Gmail app password, paste it into the form; the app writes `.env` and authenticates against SMTP and IMAP in the same request, translating Gmail's refusal into the fix. |
 | **The daily routine** | *Claude sets it up.* Pick a time and it creates a routine on the `inbox-sweep` skill — Claude's own schedule, so it runs whether or not this page is open. |
@@ -197,7 +197,7 @@ Some of these are the interesting part — most were forced by real boundaries:
 - **Archive is a label change, never a delete.** It removes `\Inbox` via Gmail's `X-GM-LABELS`; the thread stays in All Mail. Undo re-adds it.
 - **Replies thread properly, via IMAP.** Gmail threads on the `In-Reply-To`/`References` headers, which need the original's RFC-822 Message-ID — and the Claude connector never exposes it (its message ids are Gmail's internal ones). Subject matching alone is *not* enough: replies sent without those headers start a brand-new thread. So before each send the server looks the real Message-ID up over IMAP (`UID SEARCH X-GM-MSGID` in All Mail) and sets both headers. If the lookup fails the mail still goes out, just unthreaded, and the card history says so.
 - **The UI polls local state, not Gmail.** Refreshing the page never fetches mail — only a sweep does. This keeps the app instant and makes Gmail access explicit.
-- **Rewrites use the CLI, not the API.** `claude -p` uses your existing subscription instead of billing tokens. The tradeoff is a ~7 s cold-start floor that no flag removes without breaking auth.
+- **Rewrites use the CLI, not the API.** `claude -p` uses your existing subscription instead of billing tokens. Two tradeoffs: a ~7 s cold-start floor that no flag removes without breaking auth, and a login of its own — the CLI is signed in from a terminal, not by the Claude app, and it answers `--version` either way. Setup checks by running it, since that is the only question that matters.
 - **Bounded growth.** Sync-out keeps "To do" mirroring reality, and pruning caps the live set at *To do + the last week of cleared cards*, so the app stays fast indefinitely. Full history survives in `log.jsonl`.
 - **Payments are never automated.** Renewals and forms become decision cards for you.
 - **Setup checks, it doesn't assert.** Every step on the setup screen makes the real call — Gmail, Calendar, an SMTP login, an IMAP `SELECT` — because the failures worth catching all look fine from the outside: a connector that lists as enabled and refuses, an app password that authenticates while IMAP is switched off.

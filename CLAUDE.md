@@ -33,6 +33,8 @@ The UI's **Sync now** button runs the same skill headlessly (`POST /api/sweep` �
 
 A new install lands on the **Setup** tab, which checks what it claims: the connector probe, the voice pass and the sending check each make the real call rather than reporting a setting. Two of its buttons shell out to `claude -p` the way Sync now does, each with its own narrow allow-list (`/api/setup/connectors`, `/api/setup/voice`).
 
+Everything headless here goes through `claude -p`, which has **its own login** — the Claude app being signed in does not sign in the CLI, and `claude --version` answers either way. That's why step 1 probes with a real run: an install that looks complete and can't do anything is the failure this screen exists to catch. A job that fails on auth says so in words, with the absolute path to the binary (`~/.local/bin` is usually not on the shell's PATH).
+
 Keep the split it's built on: **Claude does the work, the user grants what only they can grant.** A step that needs a connector approved or an app password created gets instructions and a button that verifies the result — never a checkbox the user ticks to say they did it. If you add a step, it has to be able to prove itself.
 
 The app password is typed into that screen and written to `.env` by the server. That path is the one place a secret moves through this codebase: it goes to `.env` and nowhere else — never into `state/`, never into `log.jsonl` (the address only), never back to the browser, which sees the masked shape. Keep it that way.
