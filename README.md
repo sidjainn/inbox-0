@@ -49,7 +49,7 @@ Five steps, split along one line: **Claude does what it can do, and asks for wha
 | **Connections** | *Claude checks.* Whether the CLI is signed in — a separate login from the Claude app, and `--version` answers without it — then one real call each to Gmail, Calendar and Drive, since a connector that lists as enabled can still refuse the call. Whichever is missing, you get the steps that fix it. |
 | **Your writing voice** | *Claude does it.* One button reads 25–40 of your own sent emails and writes `voice/voice.md` — the patterns, never the content. If it can't reach Gmail it writes nothing and says so, rather than guessing a voice every later draft would be written against. |
 | **Sending & archiving** | *You create it, the app stores and verifies it.* Create the Gmail app password, paste it into the form; the app writes `.env` and authenticates against SMTP and IMAP in the same request, translating Gmail's refusal into the fix. |
-| **The daily routine** | *Claude writes it, you paste it.* The only step the app can't do itself — local routines are created in the Claude app. It composes the routine and hands you a copy button; the step confirms itself the first morning the routine sweeps. |
+| **The daily routine** | *The app writes it, Claude in the chat creates it.* Paste the composed routine into a Claude chat — the Routines tab's own box only makes cloud routines, which can't see this folder. Then set it to **Auto**; the step confirms itself the first morning the routine sweeps. |
 | **Workflows** | *Later.* A pointer to the Workflows tab; the sweep works without any. |
 
 The screen opens itself only on an install with no cards behind it, once, and never after you've clicked a tab. It stays in the **Setup** tab afterwards for re-checking, and `don't open this for me again` stops it opening at all.
@@ -127,13 +127,13 @@ Hit **compose** and you get a card like any other — summary, proposed action, 
 
 A routine in Claude (`inbox-sweep-daily`) runs the `inbox-sweep` skill each morning, so cards are waiting before you open the page. Claude's schedule, not the app's — it doesn't need this page open, and there's no second scheduler in the server to disagree with it.
 
-**This is the one step the app can't do for you**, and it isn't for want of trying. A headless `claude -p` run can reach only a session-scoped scheduler, which hands back a job id and then loses the job when the run exits seconds later — a routine that reports itself created and never fires. The remote routine API wants a cloud environment id, and a routine created there runs somewhere that can't see this folder. Nothing exposes the Claude app's *local* routines, which are the kind that would work.
+**The app writes the routine; Claude in the chat creates it.** The buttons here can't: a headless `claude -p` run reaches only a session-scoped scheduler, which hands back a job id and then loses the job when the run exits seconds later — a routine that reports itself created and never fires. And the **Routines** tab's own "what do you want automated?" box makes **Cloud** routines only, which run on Anthropic's servers and have never seen this folder, your mail or this skill; that failure reads as a wrong path (`/Users/…/inbox-0 doesn't exist`) when the real problem is a wrong machine.
 
-So Setup → **the daily routine** writes the routine for you — the full self-contained prompt, with your project path and your time in it — and gives you a copy button. Paste it into Claude → **Code → Routines**, and **save it as a Local routine, not a Cloud one**: a Cloud run happens on Anthropic's servers, which have never seen this folder, your mail or this skill, so it fails with a confusing "that path doesn't exist in this environment". The routine text carries the same instruction, so a cloud run stops and says which machine it belongs on rather than half-running.
+So Setup → **the daily routine** composes it — project path, machine name, your time — behind a copy button, and you paste it into an ordinary Claude chat, which makes a **local** routine on your machine. Two things to do after: set the routine's permissions to **Auto** in **Code → Routines** (new ones default to **Manual**, which means the 9am run stops at its first tool call and waits for you), and run it once by hand so the Gmail and Calendar approvals happen while you're watching.
 
 The app never asks you to tick a box saying you did it: the routine's prompt writes `"trigger": "routine"` into `state/sweep.json`, so the step turns green by itself the first morning it actually sweeps.
 
-Click **Sync now** once before the first scheduled run so the Gmail + Calendar connectors are pre-approved, otherwise that run pauses on permission prompts. And note a local routine only fires while your machine is awake.
+A local routine fires while the Claude app is running — if it's closed at 9am, the run happens at next launch. Worth knowing: it runs in-app against the connectors, so it doesn't need the `claude -p` login that **Sync now** and the ai-tweak box do.
 
 ### Or hit Sync now
 
