@@ -722,9 +722,25 @@ function writeSetup(patch) {
 // when it's installed or removed, and the setup screen asks several times a
 // minute. `ok: null` means the first probe is still out — the screen says
 // "looking…" rather than holding the whole page on a spawn.
-let cliInfo = { ok: null, path: CLAUDE_BIN, version: null };
+// A signed-out CLI answers `--version` perfectly happily. So the version alone
+// is a promise this screen cannot keep: every headless step — the connector
+// check, the voice pass, the routine, Sync now, the ai-tweak box — shells out to
+// `claude -p`, and that needs its own login. Being signed into the Claude app
+// does not sign in the CLI, which is exactly the trap: everything looks present
+// and nothing works.
+const SIGNED_OUT = /not logged in|please run \/login|invalid api key|unauthorized|authentication_error|oauth/i;
+
+function signedOutHint() {
+  return `the claude CLI is signed out — run  ${CLAUDE_BIN}  in a terminal, then /login. `
+    + 'That is a separate login from the Claude app.';
+}
+
+let cliInfo = { ok: null, auth: null, path: CLAUDE_BIN, version: null, detail: null };
 let cliProbed = false;
 
+// Two questions, because they have different answers: is it there, and can it
+// actually run. Both cached for the process — the answer only changes when the
+// user installs or logs in, and either way they restart the server.
 function claudeInfo() {
   if (!cliProbed) {
     cliProbed = true;
@@ -733,12 +749,34 @@ function claudeInfo() {
     child.stdout.on('data', (c) => (out += c));
     // a missing binary fires both 'error' and 'close'; either way the answer is
     // the same, and the last one to land wins
-    child.on('error', () => { cliInfo = { ok: false, path: CLAUDE_BIN, version: null }; });
+    child.on('error', () => { cliInfo = { ...cliInfo, ok: false, auth: null, version: null }; });
     child.on('close', (code) => {
-      cliInfo = { ok: code === 0, path: CLAUDE_BIN, version: code === 0 ? out.trim().split('\n')[0] || null : null };
+      cliInfo = { ...cliInfo, ok: code === 0, version: code === 0 ? out.trim().split('\n')[0] || null : null };
+      if (code === 0) probeCliAuth();
     });
   }
   return cliInfo;
+}
+
+// The smallest real run there is: haiku, no prompt worth billing, no tools. It
+// costs one tiny call per server start and buys the difference between "the CLI
+// is installed" and "the buttons on this page will work".
+function probeCliAuth() {
+  const child = spawn(CLAUDE_BIN, ['-p', '--model', 'haiku', 'Reply with the single word: ok'], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 90000,
+  });
+  let out = '';
+  child.stdout.on('data', (c) => (out += c));
+  child.stderr.on('data', (c) => (out += c));
+  const settle = (code) => {
+    const said = out.replace(/\s+/g, ' ').trim();
+    if (code === 0) cliInfo = { ...cliInfo, auth: 'ok', detail: null };
+    else if (SIGNED_OUT.test(said)) cliInfo = { ...cliInfo, auth: 'signed-out', detail: signedOutHint() };
+    else cliInfo = { ...cliInfo, auth: 'error', detail: said.slice(-200) || `claude -p exited ${code}` };
+  };
+  child.on('error', (e) => { out += String(e.message || e); settle(-1); });
+  child.on('close', settle);
 }
 
 // ---------- setup jobs: one-off headless runs the screen starts ----------
@@ -760,8 +798,16 @@ function startJob(name, { tools, prompt, timeout = 10 * 60 * 1000, finish }) {
   child.stdout.on('data', (c) => (out += c));
   child.stderr.on('data', (c) => (err += c));
 
-  const settle = (error) => {
+  const settle = (raw) => {
     if (!jobs[name]?.running) return; // 'error' and 'close' both fire on a spawn failure
+    // "exited 1: Not logged in · Please run /login" names the symptom and leaves
+    // the reader to work out that /login is a terminal, not this page
+    const error = raw && SIGNED_OUT.test(raw) ? signedOutHint() : raw;
+    // every run is also a live answer about the CLI, better than the one cached
+    // at startup — so signing in and clicking again updates the row, with no
+    // restart, which is what the instructions on that row promise
+    if (error !== raw) cliInfo = { ...cliInfo, auth: 'signed-out', detail: error };
+    else if (!raw) cliInfo = { ...cliInfo, ok: true, auth: 'ok', detail: null };
     jobs[name] = {
       running: false,
       startedAt: jobs[name].startedAt,

@@ -695,19 +695,39 @@ function connectionsStep() {
     </div>`;
   };
   const missing = checked && (c.gmail !== 'ok' || c.calendar !== 'ok');
-  return stepHtml(1, 'connections', state, `
+  // installed but signed out is its own failure, and the one that looks least
+  // like one: the version answers, the connectors are fine, and every button
+  // here is dead
+  const signedOut = cli.auth === 'signed-out';
+  const cliSays = cli.ok === false
+    ? `not found at ${cli.path} — install Claude Code, or set CLAUDE_BIN`
+    : cli.ok === null ? 'looking…'
+    : cli.auth === null ? `${cli.version || 'installed'} · checking sign-in…`
+    : cli.auth === 'ok' ? `${cli.version || 'installed'} · signed in`
+    : signedOut ? `${cli.version || 'installed'} · signed out`
+    : `${cli.version || 'installed'} · ${cli.detail || 'not answering'}`;
+  const cliDot = cli.ok === false || cli.auth === 'signed-out' || cli.auth === 'error' ? 'no'
+    : cli.ok && cli.auth === 'ok' ? 'yes' : 'wait';
+  return stepHtml(1, 'connections', signedOut ? 'todo' : state, `
     <div class="why">The sweep reads your mail and your calendar through <b>Claude's own connectors</b> — you approve those once inside Claude, and this app never sees a Google credential. The check below makes one real call to each, because a connector that lists as enabled can still refuse the call.</div>
     <div class="checks">
-      <div class="check" data-ok="${cli.ok === null || cli.ok === undefined ? 'wait' : (cli.ok ? 'yes' : 'no')}">
+      <div class="check" data-ok="${cliDot}">
         <span class="dot"></span><span class="what">claude CLI</span>
-        <span class="said">${cli.ok ? esc(cli.version || 'installed') : (cli.ok === false ? esc(`not found at ${cli.path} — install Claude Code, or set CLAUDE_BIN`) : 'looking…')}
+        <span class="said">${esc(cliSays)}
           <span class="need">· drafts, rewrites, the daily routine</span></span>
       </div>
       ${row('Gmail', c.gmail, 'required — the inbox itself')}
       ${row('Google Calendar', c.calendar, 'meeting slots in replies')}
       ${row('Google Drive', c.drive, 'optional — files a workflow attaches')}
     </div>
-    ${missing ? `<ol class="guide">
+    ${signedOut ? `
+    <div class="why"><b>The CLI is signed out.</b> Being signed into the Claude app doesn't sign in the command-line Claude, and it's the command line this app shells out to — so the check below, the voice pass, the routine, Sync now and the ai-tweak box on every card are all dark until it is. Nothing else here is wrong.</div>
+    <ol class="guide">
+      <li>Open a terminal and run <code>${esc(cli.path)}</code> — the full path, since <code>~/.local/bin</code> often isn't on your shell's PATH.</li>
+      <li>Type <code>/login</code> and follow it through the browser.</li>
+      <li>Come back and run the check. No need to restart the server.</li>
+    </ol>` : ''}
+    ${missing && !signedOut ? `<ol class="guide">
       <li>Open Claude → <b>Settings → Connectors</b>.</li>
       <li>Enable <b>Gmail</b> and <b>Google Calendar</b> for the account you want swept.</li>
       <li>Run the check again — it takes about half a minute.</li>
