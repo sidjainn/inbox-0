@@ -842,13 +842,15 @@ function routineStep() {
     <ol class="guide">
       <li>In Claude, open <b>Code → Routines</b>.</li>
       <li>Paste the text above into <b>“What do you want automated?”</b> and save it as a daily routine at <b>${esc(at)}</b>.</li>
+      <li><b>Make it a Local routine, not a Cloud one.</b> If the routine shows a <b>☁ Cloud</b> badge, open its details and switch it to run on this machine — or delete it and add it again as local. A Cloud run happens on Anthropic's servers, which have never seen this folder, your mail or this skill, so it can only fail.</li>
       <li>That's it. This step turns green by itself the first morning the routine actually sweeps — it doesn't take your word for it.</li>
     </ol>
+    <div class="note">The routine text says the same thing to Claude: run in the wrong place and it stops and tells you, rather than half-running. A local routine only fires while your machine is awake — that's the trade for it being able to reach your files at all.</div>
     <div class="actions">
       <button ${s.added ? '' : 'class="primary"'} data-setup-schedule>${s.added ? 'added — waiting for its first run' : "I've added it"}</button>
       ${s.added ? '<button data-setup-schedule-off>never mind</button>' : ''}
     </div>
-    <div class="note">Optional — Sync now sweeps by hand any time. Note that a local routine only runs while your machine is awake.</div>`}`);
+    <div class="note">Optional — Sync now sweeps by hand any time.</div>`}`);
 }
 
 function workflowsStep() {

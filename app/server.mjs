@@ -899,14 +899,21 @@ const VOICE_PROMPT = [
 
 const ROUTINE_NAME = 'inbox-sweep-daily';
 
+// The first two lines are a guard, not preamble. Pasted into Claude's Routines
+// box, a routine defaults to running in the cloud — on a Linux box that has
+// never seen this folder, this skill or this inbox. The failure it produces
+// ("/Users/…/inbox-0 doesn't exist in this environment") reads like the path is
+// wrong rather than the machine, so the routine says which machine it belongs
+// on and stops rather than guessing.
 function routineText(time) {
+  // one line per paragraph — it wraps in the box it's shown in and in the box
+  // it's pasted into, and never breaks mid-sentence in either
   return [
     `Every day at ${time}, run the inbox-sweep skill in ${ROOT}.`,
     '',
-    `cd ${ROOT}, invoke the \`inbox-sweep\` skill and follow its procedure end to end, so the`,
-    'cards are ready before the inbox is opened. Do not send email.',
-    'Set "trigger": "routine" in state/sweep.json so the app can confirm this run came from here.',
-    'Finish with the one-line summary the skill asks for.',
+    `This routine has to run locally on ${os.hostname()}, where the mail and the cards are. If ${ROOT} does not exist, you are in the wrong environment: stop, change nothing, and say that this needs to be a Local routine rather than a Cloud one.`,
+    '',
+    `Otherwise cd ${ROOT}, invoke the \`inbox-sweep\` skill and follow its procedure end to end, so the cards are ready before the inbox is opened. Do not send email. Set "trigger": "routine" in state/sweep.json so the app can confirm this run came from here. Finish with the one-line summary the skill asks for.`,
   ].join('\n');
 }
 
