@@ -1,0 +1,87 @@
+#!/bin/sh
+# Runs one of this app's scripts on whatever JavaScript runtime the machine has.
+#
+#   bin/js app/server.mjs      # the app
+#   bin/js app/prune.mjs       # the pruner the sweep calls
+#
+# Why this exists: `node` on PATH is not the same question as "is node
+# installed". Claude Code, launchd and most editors spawn non-interactive
+# shells, which never source ~/.zshrc — and that is exactly where nvm, volta,
+# fnm and asdf put node on their PATH. A machine with a perfectly good node can
+# therefore look empty, and the failure ("No such file or directory" from a
+# spawn) says nothing about what is actually wrong.
+#
+# So: look where those tools really install things, accept bun as readily as
+# node, and if there is genuinely nothing, say so in one screen with the command
+# that fixes it. Installing a runtime is not something this script should do
+# behind anyone's back.
+set -e
+
+SCRIPT="$1"
+[ -n "$SCRIPT" ] || { echo "usage: bin/js <script.mjs> [args…]" >&2; exit 64; }
+shift
+
+# newest entry in a version directory, e.g. ~/.nvm/versions/node/*/bin/node.
+# Lexicographic, so v9 would beat v10 — but nvm has been on v10+ for years and
+# the alternative is depending on `sort -V`, which BSD sort does not have.
+newest() {
+  # shellcheck disable=SC2012
+  ls -1d $1 2>/dev/null | sort | tail -1
+}
+
+find_runtime() {
+  # an explicit answer always wins
+  if [ -n "$JS_RUNTIME" ]; then
+    [ -x "$JS_RUNTIME" ] && { echo "$JS_RUNTIME"; return; }
+    echo "JS_RUNTIME is set to '$JS_RUNTIME', which is not executable" >&2
+    exit 78
+  fi
+
+  for r in \
+    "$(command -v node 2>/dev/null)" \
+    /opt/homebrew/bin/node \
+    /usr/local/bin/node \
+    /opt/local/bin/node \
+    "$HOME/.volta/bin/node" \
+    "$(newest "${NVM_DIR:-$HOME/.nvm}/versions/node/*/bin/node")" \
+    "$(newest "$HOME/.local/share/fnm/node-versions/*/installation/bin/node")" \
+    "$(newest "$HOME/.asdf/installs/nodejs/*/bin/node")" \
+    "$(newest "$HOME/.local/share/mise/installs/node/*/bin/node")" \
+    "$(command -v bun 2>/dev/null)" \
+    "$HOME/.bun/bin/bun" \
+    /opt/homebrew/bin/bun \
+    /usr/local/bin/bun
+  do
+    [ -n "$r" ] && [ -x "$r" ] && { echo "$r"; return 0; }
+  done
+  # finding nothing is an answer, not an error — the caller prints the fix, and
+  # under `set -e` a non-zero return here would kill the script silently, which
+  # is the exact failure this whole file exists to prevent
+  return 0
+}
+
+RUNTIME="$(find_runtime)"
+
+if [ -z "$RUNTIME" ]; then
+  cat >&2 <<'MSG'
+inbox-sweep needs a JavaScript runtime, and there is none on this machine.
+
+It has no packages to install — app/server.mjs imports only built-in modules —
+so this is the single thing it needs, and then it runs.
+
+Looked on PATH and in: Homebrew, MacPorts, nvm, volta, fnm, asdf, mise, ~/.bun.
+If node IS installed somewhere else, point at it instead of installing again:
+
+    JS_RUNTIME=/full/path/to/node bin/js app/server.mjs
+
+Otherwise install either one — both are a single step, and either works:
+
+    Node    https://nodejs.org  →  the macOS LTS installer (.pkg), or
+            brew install node
+    Bun     curl -fsSL https://bun.sh/install | bash
+
+MSG
+  exit 127
+fi
+
+exec "$RUNTIME" "$SCRIPT" "$@"

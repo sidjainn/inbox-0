@@ -646,7 +646,9 @@ applies_to: >
 // reach anything beyond triage.
 const SWEEP_TOOLS = process.env.SWEEP_TOOLS || [
   'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill', 'ToolSearch',
-  'Bash(node app/prune.mjs)',
+  // via the launcher, since a headless run's PATH may not have node on it even
+  // where the machine does — same reason the app is started that way
+  'Bash(sh bin/js app/prune.mjs)',
   'mcp__claude_ai_Gmail__search_threads', 'mcp__claude_ai_Gmail__get_thread',
   'mcp__claude_ai_Google_Calendar__list_events', 'mcp__claude_ai_Google_Calendar__list_calendars',
   'mcp__claude_ai_Google_Drive__search_files', 'mcp__claude_ai_Google_Drive__read_file_content',

@@ -98,7 +98,7 @@ Three files supply everything a good draft needs. Load all three at the start of
     - Never let a learned rule override an explicit instruction in the moment.
     - Log each rule you add (`event: "learned rule"`) so the user can see — and delete — what the system inferred.
 
-11. **Prune cleared cards.** Run `node app/prune.mjs` from the project root. It hard-deletes card files whose status is cleared (`sent`/`done`/`skipped`/`archived`) and that have been cleared for **more than 7 days**, keeping the live set = To do + the last week of cleared cards so the app stays fast. Pending / `archive_queued` cards are never pruned. (Override window with `PRUNE_DAYS=N`.) Whenever you set a card to a cleared status yourself (e.g. sync-out in step 4b), also set its `clearedAt` to now so pruning ages it correctly.
+11. **Prune cleared cards.** Run `sh bin/js app/prune.mjs` from the project root — the launcher, not `node` directly, because a headless run's PATH often has no node on it even when the machine does. It hard-deletes card files whose status is cleared (`sent`/`done`/`skipped`/`archived`) and that have been cleared for **more than 7 days**, keeping the live set = To do + the last week of cleared cards so the app stays fast. Pending / `archive_queued` cards are never pruned. (Override window with `PRUNE_DAYS=N`.) Whenever you set a card to a cleared status yourself (e.g. sync-out in step 4b), also set its `clearedAt` to now so pruning ages it correctly.
 
 ## Card schema
 
