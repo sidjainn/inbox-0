@@ -219,6 +219,7 @@ The server recreates `state/` on startup, so a fresh clone runs with an empty in
 ```
 app/server.mjs                       zero-dep server: UI, card actions, compose, SMTP send, IMAP archive
 app/prune.mjs                        deletes cards cleared more than 7 days ago
+bin/js                               finds a JS runtime (node or bun) and runs a script with it
 app/ui/index.html                    the card feed (tabs, drafts, tweak box, new-email box, setup)
 .claude/skills/inbox-sweep/SKILL.md  the canonical sweep procedure + card schema
 workflows/*.md                       follow-up rules (gitignored; .example.md templates ship)
