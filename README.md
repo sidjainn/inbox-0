@@ -129,7 +129,9 @@ A routine in Claude (`inbox-sweep-daily`) runs the `inbox-sweep` skill each morn
 
 **This is the one step the app can't do for you**, and it isn't for want of trying. A headless `claude -p` run can reach only a session-scoped scheduler, which hands back a job id and then loses the job when the run exits seconds later — a routine that reports itself created and never fires. The remote routine API wants a cloud environment id, and a routine created there runs somewhere that can't see this folder. Nothing exposes the Claude app's *local* routines, which are the kind that would work.
 
-So Setup → **the daily routine** writes the routine for you — the full self-contained prompt, with your project path and your time in it — and gives you a copy button. Paste it into Claude → **Code → Routines**. Two clicks, and the app never asks you to tick a box saying you did: the routine's prompt writes `"trigger": "routine"` into `state/sweep.json`, so the step turns green by itself the first morning it actually sweeps.
+So Setup → **the daily routine** writes the routine for you — the full self-contained prompt, with your project path and your time in it — and gives you a copy button. Paste it into Claude → **Code → Routines**, and **save it as a Local routine, not a Cloud one**: a Cloud run happens on Anthropic's servers, which have never seen this folder, your mail or this skill, so it fails with a confusing "that path doesn't exist in this environment". The routine text carries the same instruction, so a cloud run stops and says which machine it belongs on rather than half-running.
+
+The app never asks you to tick a box saying you did it: the routine's prompt writes `"trigger": "routine"` into `state/sweep.json`, so the step turns green by itself the first morning it actually sweeps.
 
 Click **Sync now** once before the first scheduled run so the Gmail + Calendar connectors are pre-approved, otherwise that run pauses on permission prompts. And note a local routine only fires while your machine is awake.
 
