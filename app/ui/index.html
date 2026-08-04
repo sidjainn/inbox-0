@@ -650,7 +650,7 @@ async function loadSetup(force) {
 // workflows are real steps but the app is useful without them, so they don't
 // hold the screen open.
 function setupReady() {
-  return Boolean(setup && setup.connectors?.gmail === 'ok' && setup.voice?.ok);
+  return Boolean(setup && setup.connectors?.gmail === 'ok' && setup.context?.ok);
 }
 
 function setupDone() {
@@ -658,7 +658,7 @@ function setupDone() {
   const c = setup.connectors || {};
   return [
     c.gmail === 'ok' && c.calendar === 'ok',
-    setup.voice?.ok,
+    setup.context?.ok,
     setup.sending?.smtp === 'ok' && setup.sending?.imap === 'ok',
     setup.schedule?.enabled,
     setup.workflows?.count > 0,
@@ -746,26 +746,35 @@ function connectionsStep() {
     ${job?.error ? `<div class="err">✕ ${esc(job.error)}</div>` : ''}`);
 }
 
-function voiceStep() {
-  const v = setup.voice || {};
-  const job = v.job;
-  const state = job?.running ? 'busy' : (v.ok ? 'ok' : 'todo');
-  return stepHtml(2, 'your writing voice', state, `
-    <div class="why"><code>voice/voice.md</code> is a page of plain markdown describing <b>how you write email</b> — your greeting and sign-off, how long you go, how you open an ask, how you nudge someone who's gone quiet, which hours you keep clear. Every draft is written against it. It's read fresh on each sweep, so changing a line changes the next draft: no restart, no code.</div>
-    <div class="why">Claude writes the first version by reading 25–40 of your own sent emails and recording the <b>patterns, not the content</b> — no email bodies, names or addresses go into the file. Then it's yours to edit, and worth editing.</div>
-    ${v.ok ? `<div class="checks">
-      <div class="check" data-ok="yes"><span class="dot"></span><span class="what">voice/voice.md</span>
-        <span class="said">${(v.bytes / 1024).toFixed(1)} kB · written ${esc(whenAgo(v.updatedAt))}</span></div>
-    </div>` : ''}
+function contextStep() {
+  const c = setup.context || {};
+  const files = c.files || [];
+  const job = c.job;
+  const state = job?.running ? 'busy' : (c.ok ? 'ok' : 'todo');
+  const written = files.filter(f => f.ok).length;
+  return stepHtml(2, 'your voice and context', state, `
+    <div class="why">Three plain markdown files are the whole difference between a generic draft and one that reads like you wrote it. <code>voice/voice.md</code> is <b>how you write</b> — greeting, sign-off, length, how you nudge someone who's gone quiet, which hours you keep clear. <code>context/people.md</code> is <b>who you're writing to</b>, and the register each of them gets. <code>context/me.md</code> is <b>what you're actually working on</b>, so a draft can be specific instead of hedging.</div>
+    <div class="why">The sweep loads all three before it drafts anything, and re-reads them every run — so editing a line changes the next draft, with no restart and no code. Without them a sweep still works, it just writes carefully around everything it doesn't know.</div>
+    <div class="why">Claude writes the first pass of all three from 25–40 of your own sent emails, recording the <b>patterns, not the content</b>. Then they're yours — and <code>me.md</code> is the one worth reading closely, because email shows less about what you're building than you'd think.</div>
+    <div class="checks">
+      ${files.map(f => `
+      <div class="check" data-ok="${f.ok ? 'yes' : 'no'}">
+        <span class="dot"></span><span class="what">${esc(f.name.split('/').pop())}</span>
+        <span class="said">${f.ok
+          ? `${(f.bytes / 1024).toFixed(1)} kB · written ${esc(whenAgo(f.updatedAt))}`
+          : 'not written yet'} <span class="need">· ${esc(f.is)}</span></span>
+      </div>`).join('')}
+    </div>
     <div class="actions">
-      <button class="${v.ok ? '' : 'primary'} ${job?.running ? 'working' : ''}" data-setup-voice
-        ${job?.running ? 'disabled' : ''}>${job?.running ? 'reading your sent mail…' : (v.ok ? 'write it again' : 'read my sent mail and write it')}</button>
-      <span class="note">${job?.running ? 'a couple of minutes — you can leave this page' : 'needs Gmail connected'}</span>
+      <button class="${c.ok ? '' : 'primary'} ${job?.running ? 'working' : ''}" data-setup-context
+        ${job?.running ? 'disabled' : ''}>${job?.running ? 'reading your sent mail…'
+          : (c.ok ? 'write them again' : (written ? 'write the missing ones' : 'read my sent mail and write them'))}</button>
+      <span class="note">${job?.running ? 'a few minutes — you can leave this page' : 'needs Gmail connected'}</span>
     </div>
     ${job?.error ? `<div class="err">✕ ${esc(job.error)}</div>` : ''}
-    ${!v.ok && job && !job.running && !job.error && job.said
-      ? `<div class="note">it ran but wrote nothing — claude said: <i>${esc(job.said)}</i></div>` : ''}
-    <div class="note">Claude can build the other two context files the same way — <code>context/me.md</code> (what you'd actually say) and <code>context/people.md</code> (who you're talking to). Ask in chat: <i>build people.md from my threads</i>.</div>`);
+    ${!c.ok && job && !job.running && !job.error && job.said
+      ? `<div class="note">it ran but didn't write them — claude said: <i>${esc(job.said)}</i></div>` : ''}
+    <div class="note">To redo just one later, ask in chat — <i>rebuild people.md from my threads</i>. The sweep also appends to these as it learns: a new correspondent, a changed relationship, a phrasing you keep correcting.</div>`);
 }
 
 function sendingStep() {
@@ -875,7 +884,7 @@ function setupHtml() {
   </div>
   ${setupErr ? `<div class="err">✕ ${esc(setupErr)}</div>` : ''}
   ${connectionsStep()}
-  ${voiceStep()}
+  ${contextStep()}
   ${sendingStep()}
   ${routineStep()}
   ${workflowsStep()}
@@ -1586,8 +1595,8 @@ document.addEventListener('click', (e) => {
   }
   const setupCheck = e.target.closest('button[data-setup-check]');
   if (setupCheck) return setupPost('/api/setup/connectors', {}, setupCheck);
-  const setupVoice = e.target.closest('button[data-setup-voice]');
-  if (setupVoice) return setupPost('/api/setup/voice', {}, setupVoice);
+  const setupContext = e.target.closest('button[data-setup-context]');
+  if (setupContext) return setupPost('/api/setup/context', {}, setupContext);
   const setupSend = e.target.closest('button[data-setup-send]');
   if (setupSend) return sendingAction('/api/setup/sending', null, 'verifying…');
   const credsEdit = e.target.closest('button[data-setup-creds-edit]');
@@ -1718,7 +1727,7 @@ async function poll(force) {
   }
   // the setup screen changes without anything being clicked — a job finishing, a
   // connector check coming back — so follow it while it's open or working
-  if (activeTab === 'setup' || ['connectors', 'voice', 'schedule'].some(k => setup?.[k]?.job?.running)) loadSetup();
+  if (activeTab === 'setup' || ['connectors', 'context'].some(k => setup?.[k]?.job?.running)) loadSetup();
   try {
     const r = await fetch('/api/state');
     const text = await r.text();

@@ -784,7 +784,7 @@ function probeCliAuth() {
 // tens of seconds to minutes, so the browser polls this state instead of holding
 // a request open across a page reload it might not survive.
 
-const jobs = { connectors: null, voice: null };
+const jobs = { connectors: null, context: null };
 
 function startJob(name, { tools, prompt, timeout = 10 * 60 * 1000, finish }) {
   const child = spawn(CLAUDE_BIN, ['-p', '--allowedTools', tools], {
@@ -860,24 +860,46 @@ const PROBE_PROMPT = [
   'Output ONLY a JSON object, no prose and no code fences: {"gmail":"…","calendar":"…","drive":"…"}',
 ].join('\n');
 
-const VOICE_TOOLS = process.env.VOICE_TOOLS || [
+const CONTEXT_TOOLS = process.env.CONTEXT_TOOLS || [
   'Read', 'Write', 'Glob', 'Grep',
   'mcp__claude_ai_Gmail__search_threads', 'mcp__claude_ai_Gmail__get_thread',
 ].join(',');
 
-const VOICE_PROMPT = [
-  'Write the file voice/voice.md for this project, from how the user actually writes email.',
-  'Read voice/voice.example.md first: that is the shape to follow — Defaults, Patterns, Scheduling & meeting replies, Never.',
+// Three files, one read of the mail. They were never really separable: the
+// sweep loads all three before drafting, and a draft missing any of them is
+// worse in a way the user can see — the first routine run on a fresh install
+// reported writing "conservatively" for exactly this reason.
+const CONTEXT_FILES = [
+  { name: 'voice/voice.md', is: 'how you write' },
+  { name: 'context/people.md', is: 'who you write to' },
+  { name: 'context/me.md', is: "what you're working on" },
+];
+
+const CONTEXT_PROMPT = [
+  'Write the three context files this project drafts from: voice/voice.md, context/people.md and context/me.md.',
+  'Read voice/voice.example.md, context/people.example.md and context/me.example.md first — those are the shapes to follow.',
+  '',
   'Evidence: Gmail search_threads with "in:sent newer_than:180d", then get_thread on 25-40 of them.',
   'Favour real replies the user wrote to a person; ignore one-word acknowledgements, forwards and automated mail.',
-  'Record only what the sent mail shows: the greeting and sign-off they really use, typical length, whether they use',
-  'contractions, how they open an ask versus a follow-up versus a chase, how they offer meeting times, and which',
-  'hours they appear to protect. Where the evidence is thin, say so in a line rather than inventing a rule.',
-  'Never copy an email body, a name, an address, an account number or any credential into the file: it describes style, not content.',
-  'If you cannot read the sent mail at all, write nothing and say why — a voice file guessed from no evidence is worse than none,',
-  'because every draft after it would be written against a fiction.',
-  'Write exactly one file — voice/voice.md — and touch nothing else.',
-  'Finish with one line saying how many sent emails you read and anything you could not tell from them.',
+  '',
+  'voice/voice.md — how they write. The greeting and sign-off they really use, typical length, whether they use',
+  'contractions, how they open an ask versus a follow-up versus a chase, how they offer meeting times, which hours',
+  'they appear to protect. Style only: no email bodies, no names, no addresses.',
+  '',
+  'context/people.md — who they correspond with. The recurring names, what each relationship is, the register to',
+  'use with each, and any thread visibly still open. Group them the way the example does. Addresses belong in this',
+  'file — that is what it is for — and so does a "not people" list of their own systems and no-reply senders.',
+  '',
+  'context/me.md — the substance a draft needs. What they do, what they are building, what they ask people for,',
+  'and standing positions that show up more than once. Email shows less of this than the other two, so keep it',
+  'short and factual, and where you are inferring rather than reading, say so in the line itself.',
+  '',
+  'Never invent. Anything you cannot see in the mail is left out, or left in [square brackets] for the user to fill.',
+  'Never copy an account number, a password or any credential into any of them.',
+  'If you cannot read the sent mail at all, write nothing and say why — files guessed from no evidence are worse than',
+  'none, because every draft afterwards would be written against a fiction.',
+  'Write exactly those three files and touch nothing else.',
+  'Finish with one line: how many sent emails you read, and which of the three you had the least evidence for.',
 ].join('\n');
 
 // ---------- the daily routine ----------
@@ -974,25 +996,32 @@ async function verifySending(env) {
   return sending;
 }
 
+function contextFiles() {
+  return CONTEXT_FILES.map((f) => {
+    const p = path.join(ROOT, f.name);
+    const st = fs.existsSync(p) ? fs.statSync(p) : null;
+    return {
+      ...f,
+      // the committed templates are a kilobyte of prompts; anything under 400
+      // bytes is a stub or a half-written file, and won't shape a draft
+      ok: Boolean(st && st.size > 400),
+      bytes: st ? st.size : 0,
+      updatedAt: st ? st.mtime.toISOString() : null,
+    };
+  });
+}
+
 function setupStatus() {
   const s = readSetup();
   const env = loadEnv();
-  const voicePath = path.join(ROOT, 'voice', 'voice.md');
-  const voice = fs.existsSync(voicePath) ? fs.statSync(voicePath) : null;
+  const context = contextFiles();
   const live = readWorkflows();
   return {
     cli: claudeInfo(),
     // never the password, and never so much as its length: the browser only
     // needs to know whether the file is filled in and whether it worked
     connectors: { ...(s.connectors || null), job: jobs.connectors },
-    voice: {
-      // the example template is ~900 bytes of prompts; anything under a kilobyte
-      // is either that copied across or a stub, and won't shape a draft
-      ok: Boolean(voice && voice.size > 400),
-      bytes: voice ? voice.size : 0,
-      updatedAt: voice ? voice.mtime.toISOString() : null,
-      job: jobs.voice,
-    },
+    context: { files: context, ok: context.every((f) => f.ok), job: jobs.context },
     sending: {
       configured: Boolean(env.GMAIL_USER && env.GMAIL_APP_PASSWORD),
       user: env.GMAIL_USER || null,
@@ -1324,10 +1353,10 @@ const server = http.createServer(async (req, res) => {
     return json(res, 202, { ok: true });
   }
 
-  if (req.method === 'POST' && url.pathname === '/api/setup/voice') {
-    if (jobs.voice?.running) return json(res, 409, { error: 'already reading your sent mail' });
-    appendLog({ actor: 'user:ui', event: 'voice build requested' });
-    startJob('voice', { tools: VOICE_TOOLS, prompt: VOICE_PROMPT, timeout: 15 * 60 * 1000 });
+  if (req.method === 'POST' && url.pathname === '/api/setup/context') {
+    if (jobs.context?.running) return json(res, 409, { error: 'already reading your sent mail' });
+    appendLog({ actor: 'user:ui', event: 'context build requested' });
+    startJob('context', { tools: CONTEXT_TOOLS, prompt: CONTEXT_PROMPT, timeout: 20 * 60 * 1000 });
     return json(res, 202, { ok: true });
   }
 
