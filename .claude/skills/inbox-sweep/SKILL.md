@@ -36,7 +36,17 @@ Three files supply everything a good draft needs. Load all three at the start of
 
 **Retrieval, per draft.** Before writing a reply, assemble: the correspondent's entry in `people.md` → the relevant part of `me.md` → the thread itself → past threads with that person (`search_threads from:<their email> OR to:<their email>`) when history matters (a follow-up, a re-engagement, anything referencing "as discussed"). Draft from that, not from the single email in isolation.
 
-**Keep the context files alive.** When a sweep reveals something durable — a new recurring correspondent, a changed relationship, a new standing position, a project moving on — append a bullet to `people.md` or `me.md` and note it in the log. Keep entries short; these are working notes, not dossiers. Never write credentials, account numbers, PAN/passwords, or API tokens into them.
+**Keep the context files alive.** These files are only as good as their last update, and a sweep sees more of what changed than the user does. So a sweep maintains them — under a split that says who owns which. (This governs what *you* conclude. A preference the user states out loud goes straight into the file they named, `me.md` included — that's the section above, and it is not affected by anything here.)
+
+| File | Who writes it | How |
+|---|---|---|
+| `voice/voice.md` | you | append a distilled style rule directly (step 10) |
+| `context/people.md` | you | append or amend a correspondent's durable facts directly |
+| `context/me.md` | **the user** | never edit it — propose the line and let them apply it |
+
+`me.md` is the user's own account of themselves, and a sweep only ever sees them through their outbox. Inferring from a handful of emails that a position has moved, and writing that into the file they wrote by hand, is how a later draft ends up asserting something they never decided. So when a sweep turns up something that belongs in `me.md` — a project that shipped, a standing position that has changed, a preference stated in passing — raise a `category: "task"` card carrying the **exact line you would add and the heading it goes under**, log it (`event: "context change proposed"`), and stop there. The user applies it or clears the card.
+
+Keep every entry short; these are working notes, not dossiers. Never write credentials, account numbers, PAN/passwords, or API tokens into any of them.
 
 ## Tools required
 - Gmail connector: `search_threads`, `get_thread` (read only + `create_draft` for the "approve" flow — never send).

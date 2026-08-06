@@ -75,6 +75,8 @@ When the user asks for something — *"don't show morning briefs from ek-ai"*, *
 
 Then log it and tell them which file it landed in. The sweep reads all four every run, so a preference stated once keeps applying with nothing to remember and nothing to re-deploy. If a request genuinely can't be expressed there, that's a gap in the memory layer worth naming — say so rather than quietly patching the skill.
 
+**Asked for is not the same as inferred.** Everything above is the user stating a preference, and a stated preference is written straight into the file they named — `me.md` included. What a *sweep* works out on its own is held to a stricter rule: it may write `voice/voice.md` and `context/people.md` itself, but `context/me.md` it may only propose, as a card carrying the exact line and its heading. That file is the user's account of themselves, inferred from an outbox, and every line in it gets asserted in their name to someone else. Write what they said; propose what you concluded.
+
 ## Rules
 
 - **Claude NEVER sends email.** Sending happens only via the server's Send button (a user click) or by the user in Gmail. `create_draft` and label changes are the only Gmail writes.
