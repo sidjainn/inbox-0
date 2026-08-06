@@ -3,9 +3,16 @@
 Copy this to `context/people.md` and fill it in — or let Claude build it for you from your
 mail history ("build people.md from my threads"). The real file is gitignored.
 
-Before drafting a reply, Claude finds the correspondent below, matches the **register**, and
-respects **open threads**. Anyone not listed gets inferred from the thread and appended after
-the sweep. Credentials, account numbers and tokens are never recorded here.
+Before drafting a reply, Claude finds the correspondent below and matches the **register**.
+Anyone not listed gets inferred from the thread and appended after the sweep. Credentials,
+account numbers and tokens are never recorded here.
+
+**Durable facts only — what's currently open with someone doesn't belong here.** No "waiting
+on her reply since the 12th", no "he still owes me the deck". Claude works that out per draft
+from your live cards, which get re-checked against Gmail on every sweep. Written down here it
+would be a second copy that nothing verifies, stale within the week, and a draft would open by
+chasing something you already have. Say who someone *is* and how you write to them; the app
+tracks what's in flight.
 
 Suggested register scale — adapt to how you actually write:
 **warm** (first name, lowercase greeting, emoji ok) · **plain** (Hi <Name>, straightforward) ·
@@ -15,11 +22,11 @@ Suggested register scale — adapt to how you actually write:
 
 ## <Group — e.g. team & collaborators>
 - **<Name>** `<email>` — <who they are, how you know them>. **Register: <warm/plain/…>.**
-  <How they write, how you write back, anything currently open between you.>
+  <How they write, how you write back — the habits, not this week's state.>
 
 ## <Group — e.g. investors / customers>
 - **<Name>** `<email>` — <role, company, why they matter>. **Register: <…>.**
-  <Open thread or next step.>
+  <What the relationship is for, and what you're generally trying to get out of it.>
 
 ## <Group — e.g. outreach & network>
 - **<Name>** `<email>` — <the context of the first contact>. **Register: <…>.**

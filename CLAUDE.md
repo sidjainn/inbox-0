@@ -69,7 +69,7 @@ This app is meant to be handed to someone else. So there is a hard line through 
 When the user asks for something — *"don't show morning briefs from ek-ai"*, *"always card anything from my accountant"*, *"stop offering 9am slots"* — write it, **in their words**, into:
 
 - `voice/voice.md` — how a draft reads: greeting, length, tone, how they decline, meeting windows.
-- `context/people.md` — anything keyed to a person or sender: register, open threads, and the **don't card these** list.
+- `context/people.md` — anything keyed to a person or sender: who they are, the register, and the **don't card these** list. Durable facts only — what's open with someone is derived from the cards each sweep, never stored here.
 - `context/me.md` — the user and their standing decisions: **sweep preferences** that aren't about one sender.
 - `workflows/*.md` — when a follow-up fires, how many, in what tone.
 

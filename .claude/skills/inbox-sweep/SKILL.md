@@ -34,14 +34,16 @@ Three files supply everything a good draft needs. Load all three at the start of
 | `context/me.md` | **Substance** — who the user is, what they're building, track record, standing positions, and what they've asked a sweep to always or never do |
 | `context/people.md` | **Relationship** — who the correspondent is, the register to use, and who is not to be carded at all |
 
-**Retrieval, per draft.** Before writing a reply, assemble: the correspondent's entry in `people.md` → the relevant part of `me.md` → the thread itself → past threads with that person (`search_threads from:<their email> OR to:<their email>`) when history matters (a follow-up, a re-engagement, anything referencing "as discussed"). Draft from that, not from the single email in isolation.
+**Retrieval, per draft.** Before writing a reply, assemble: the correspondent's entry in `people.md` → the relevant part of `me.md` → **what is currently open with them** → the thread itself → past threads with that person (`search_threads from:<their email> OR to:<their email>`) when history matters (a follow-up, a re-engagement, anything referencing "as discussed"). Draft from that, not from the single email in isolation.
+
+**Derive what's open; never read it from a file.** "Still waiting on their reply", "they owe me the deck", "we're mid-negotiation" — work that out at retrieval time from their other cards in `state/cards/` (a `pending` card is by definition unfinished) and from `log.jsonl` for anything already cleared. That view is correct by construction: step 4b re-checks every pending card against Gmail each sweep, and 4c retires the ones whose moment has passed. A line in `people.md` saying the same thing is a second copy that no step verifies, and it decays within days — a thread they answered on Tuesday still reads as open on Friday, and the draft opens by chasing something they already have. One copy, and let it be the checked one.
 
 **Keep the context files alive.** These files are only as good as their last update, and a sweep sees more of what changed than the user does. So a sweep maintains them — under a split that says who owns which. (This governs what *you* conclude. A preference the user states out loud goes straight into the file they named, `me.md` included — that's the section above, and it is not affected by anything here.)
 
 | File | Who writes it | How |
 |---|---|---|
 | `voice/voice.md` | you | append a distilled style rule directly (step 10) |
-| `context/people.md` | you | append or amend a correspondent's durable facts directly |
+| `context/people.md` | you | append or amend a correspondent's **durable** facts directly — never what's open with them |
 | `context/me.md` | **the user** | never edit it — propose the line and let them apply it |
 
 `me.md` is the user's own account of themselves, and a sweep only ever sees them through their outbox. Inferring from a handful of emails that a position has moved, and writing that into the file they wrote by hand, is how a later draft ends up asserting something they never decided. So when a sweep turns up something that belongs in `me.md` — a project that shipped, a standing position that has changed, a preference stated in passing — raise a `category: "task"` card carrying the **exact line you would add and the heading it goes under**, log it (`event: "context change proposed"`), and stop there. The user applies it or clears the card.
