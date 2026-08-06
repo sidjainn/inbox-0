@@ -774,7 +774,7 @@ function contextStep() {
     ${job?.error ? `<div class="err">✕ ${esc(job.error)}</div>` : ''}
     ${!c.ok && job && !job.running && !job.error && job.said
       ? `<div class="note">it ran but didn't write them — claude said: <i>${esc(job.said)}</i></div>` : ''}
-    <div class="note">To redo just one later, ask in chat — <i>rebuild people.md from my threads</i>. The sweep also appends to these as it learns: a new correspondent, a changed relationship, a phrasing you keep correcting.</div>`);
+    <div class="note">These are also where your preferences live. Say <i>stop showing me the daily briefs from my own system</i> or <i>always card anything from my accountant</i> in chat, and Claude writes it into one of these three — never into the app or the skill, which are the same for everyone. The next sweep reads it. The sweep appends what it learns here too: a new correspondent, a changed relationship, a phrasing you keep correcting.</div>`);
 }
 
 function sendingStep() {
