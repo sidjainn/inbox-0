@@ -31,22 +31,40 @@ Gmail ──> Claude (sweep: triage + draft) ──> state/cards/*.json ──> 
 ```bash
 # 1. clone, then open the folder in Claude Code
 # 2. start the server (or let Claude do it)
-node app/server.mjs        # http://localhost:4177
-
-# 3. in Claude Code, say:
-"run a sweep"
+bin/js app/server.mjs      # http://localhost:4177
 ```
 
-Requires Node 18+ and the Gmail + Google Calendar connectors enabled in Claude. No npm install — the server has **zero dependencies** (`node:http`, `node:tls`, `node:child_process`).
+A fresh install opens on the **Setup** tab and walks you through the rest.
+
+**There is nothing to install first.** No `npm install`, no lockfile, no `node_modules` — `app/server.mjs` imports only built-in modules (`node:http`, `node:tls`, `node:child_process`), and SMTP and IMAP are hand-rolled over `node:tls`. The one thing it needs is a JavaScript runtime, and `bin/js` finds it: Node 18+ or Bun, on `PATH` or wherever nvm, volta, fnm, asdf, mise, Homebrew or MacPorts put it. That matters because Claude Code and most editors spawn non-interactive shells that never source your `~/.zshrc`, so a machine with a perfectly good nvm-installed node looks empty to a plain `node app/server.mjs`. If there really is no runtime, `bin/js` says so and gives you the one command that fixes it; if node is somewhere unusual, `JS_RUNTIME=/path/to/node bin/js app/server.mjs`.
+
+You'll also want the Gmail + Google Calendar connectors enabled in Claude, and the **`claude` CLI signed in** — that's a separate login from the Claude app, and it's what every button here shells out to. The Setup tab checks both for you and says which one is missing.
+
+### The setup screen
+
+Five steps, split along one line: **Claude does what it can do, and asks for what only you can grant.** Every step checks its result rather than asserting it, so nothing says "done" that hasn't been proved.
+
+| Step | Who does it |
+|---|---|
+| **Connections** | *Claude checks.* Whether the CLI is signed in — a separate login from the Claude app, and `--version` answers without it — then one real call each to Gmail, Calendar and Drive, since a connector that lists as enabled can still refuse the call. Whichever is missing, you get the steps that fix it. |
+| **Your voice and context** | *Claude does it.* One button reads 25–40 of your own sent emails and writes all three context files — `voice/voice.md`, `context/people.md`, `context/me.md` — recording the patterns, never the content. If it can't reach Gmail it writes nothing and says so, rather than guessing a voice every later draft would be written against. |
+| **Sending & archiving** | *You create it, the app stores and verifies it.* Create the Gmail app password, paste it into the form; the app writes `.env` and authenticates against SMTP and IMAP in the same request, translating Gmail's refusal into the fix. |
+| **The daily routine** | *The app writes it, Claude in the chat creates it.* Paste the composed routine into a Claude chat — the Routines tab's own box only makes cloud routines, which can't see this folder. Then set it to **Auto**; the step confirms itself the first morning the routine sweeps. |
+| **Workflows** | *Later.* A pointer to the Workflows tab; the sweep works without any. |
+
+The screen opens itself only on an install with no cards behind it, once, and never after you've clicked a tab. It stays in the **Setup** tab afterwards for re-checking, and `don't open this for me again` stops it opening at all.
 
 ### One-time: the app password (enables Send + Archive)
 
-One Gmail app password powers **both** Send (SMTP) and Archive (IMAP). Claude's Gmail connector has no send tool, and the local server can't call the connector — so both are done by the app on your click:
+Step 3 above, in full. One Gmail app password powers **both** Send (SMTP) and Archive (IMAP). Claude's Gmail connector has no send tool, and the local server can't call the connector — so both are done by the app on your click:
 
-1. Google Account → Security → 2-Step Verification → **App passwords** → create one named `inbox-sweep`
+1. Google Account → Security → 2-Step Verification → **App passwords** → create one named `inbox-sweep`. Only you can do this.
 2. Gmail → Settings → Forwarding and POP/IMAP → **Enable IMAP** (needed for Archive; Send works without it)
-3. `cp .env.example .env` and paste the password in — **you** do this; Claude never reads it
-4. Restart the server
+3. Paste it into Setup → **sending & archiving** → **save and verify**
+
+That last step writes `.env` (chmod 600, gitignored) and authenticates against SMTP and IMAP in the same request, so a password that doesn't work says so immediately rather than on your first Send. Nothing to restart — `.env` is read fresh on every send and archive. Afterwards the screen shows the shape of the password and the account it authenticated as, never the value; **replace it** and **forget it** are next to it. `.env.example` is still there if you'd rather write the file yourself.
+
+Claude never reads `.env` — only the server does, to talk to Gmail. And the server listens on loopback only (`HOST` to change that), because these routes act on your mail without a credential of their own.
 
 Without `.env` nothing breaks, it just degrades gracefully: Send is disabled (say `approve card N` → Claude makes a Gmail draft you send), and Archive queues locally (say `apply archives` → Claude archives via the connector).
 
@@ -105,13 +123,21 @@ Hit **compose** and you get a card like any other — summary, proposed action, 
 8. **Write state** — card files, `sweep.json`, and one append-only line per mutation in `log.jsonl`.
 9. **Prune** — `app/prune.mjs` hard-deletes cards that have been *cleared* for more than 7 days. Pending cards are never pruned; open loops stay until handled.
 
-### Runs automatically at 9am
+### Runs every morning
 
-A scheduled task (`inbox-sweep-daily`) runs the whole thing every morning, so cards are waiting before you open the page. It runs while the Claude app is open; if it was closed at 9am, it runs on next launch. Click **Run now** once so it pre-approves the Gmail + Calendar connectors, otherwise the first scheduled run pauses on permission prompts.
+A routine in Claude (`inbox-sweep-daily`) runs the `inbox-sweep` skill each morning, so cards are waiting before you open the page. Claude's schedule, not the app's — it doesn't need this page open, and there's no second scheduler in the server to disagree with it.
+
+**The app writes the routine; Claude in the chat creates it.** The buttons here can't: a headless `claude -p` run reaches only a session-scoped scheduler, which hands back a job id and then loses the job when the run exits seconds later — a routine that reports itself created and never fires. And the **Routines** tab's own "what do you want automated?" box makes **Cloud** routines only, which run on Anthropic's servers and have never seen this folder, your mail or this skill; that failure reads as a wrong path (`/Users/…/inbox-0 doesn't exist`) when the real problem is a wrong machine.
+
+So Setup → **the daily routine** composes it — project path, machine name, your time — behind a copy button, and you paste it into an ordinary Claude chat, which makes a **local** routine on your machine. Two things to do after: set the routine's permissions to **Auto** in **Code → Routines** (new ones default to **Manual**, which means the 9am run stops at its first tool call and waits for you), and run it once by hand so the Gmail and Calendar approvals happen while you're watching.
+
+The app never asks you to tick a box saying you did it: the routine's prompt writes `"trigger": "routine"` into `state/sweep.json`, so the step turns green by itself the first morning it actually sweeps.
+
+A local routine fires while the Claude app is running — if it's closed at 9am, the run happens at next launch. Worth knowing: it runs in-app against the connectors, so it doesn't need the `claude -p` login that **Sync now** and the ai-tweak box do.
 
 ### Or hit Sync now
 
-**Sync now**, next to the tally in the masthead, runs a sweep on demand — same skill, same procedure, no chat required. The server shells out to `claude -p` with a narrow tool allow-list: Gmail and Calendar **reads**, writes confined to `state/`, `voice/` and `context/`, and the only shell command it may run is `node app/prune.mjs`. Nothing in an email can talk it into more than that.
+**Sync now**, next to the tally in the masthead, runs a sweep on demand — same skill, same procedure, no chat required. The server shells out to `claude -p` with a narrow tool allow-list: Gmail and Calendar **reads**, writes confined to `state/`, `voice/` and `context/`, and the only shell command it may run is `sh bin/js app/prune.mjs`. Nothing in an email can talk it into more than that.
 
 The button reads **sweeping…** until the run ends, and that state lives on the server — reload the page and it's still sweeping. Cards appear as they're written. A run takes a few minutes; a second click while one is in flight is refused rather than queued. If the sweep fails, the reason appears under the masthead.
 
@@ -144,17 +170,26 @@ A few plain-markdown files decide how good the drafts are. All are read fresh on
 
 ### The Workflows tab
 
-The follow-up rules are also editable in the app — the **Workflows** tab lists each live rule with its trigger and cadence, and gives it three verbs:
+The tab opens with what a workflow actually is — *a rule that watches what you sent, not what arrived* — and three ways to a first one:
+
+- **a template** — the four committed `*.example.md` rules, each shown as the trigger it will enforce with its numbers beneath. One click copies it into `workflows/` as yours.
+- **a sentence** — *"chase pilot signups that go quiet for 5 days, twice"* → Claude writes the whole file, frontmatter and prose, and lands you in the editor.
+- **blank** — the empty template, if you'd rather fill it in yourself.
+
+All three open the editor rather than going live behind your back: a rule that will chase people on your behalf is worth reading once before it fires. The explainer folds itself away once you have rules, and the tab goes back to being a list of them.
+
+Each live rule is listed with its trigger and cadence, and has three verbs:
 
 - **rewrite** — the draft cards' tweak box, pointed at a rule: *"wait a week, not 3 days"*, *"only for investors"*, *"one nudge, then stop"*. The whole file comes back rewritten, so the frontmatter and the prose move together. A reply that isn't a valid workflow file is rejected rather than written, and a rewrite lands you in the editor to read before it fires.
 - **edit** (✎) — frontmatter as a small form, prose rendered and edited as prose. No `---` or `##` to read past. Keys the form doesn't model — `resources`, and its Drive ids — are patched around and come through untouched; `</>` switches to the raw file mid-edit and back.
 - **the switch** — flips `enabled:` in place, leaving your comments and key order alone. The rule stops firing; the file and your tuning stay. Switched-off workflows sit under their own heading at the bottom of the tab.
-- **create** — writes a new `workflows/<slug>.md` from the template and opens it for filling in.
 - **delete** (🗑) — asks first, then moves the file to `workflows/.trash/`. Nothing is unlinked: these files are gitignored, so there's no history to recover one from. Put it back with `mv` if you change your mind.
 
 `README.md` and the committed `*.example.md` templates aren't listed: the sweep never runs them. Every change lands in `log.jsonl` like any other mutation.
 
-Claude can build the first three for you — *"mine my sent mail and write voice.md"*, *"build people.md from my threads"*. Every one of these ships a committed `.example.md` template; the real files are gitignored because they name real people, and workflows real Drive IDs. Copy a template, drop the `.example`, fill it in.
+Claude writes the first three for you — one button on the setup screen does all three from one read of your sent mail, and a sentence in chat redoes any single one later (*"rebuild people.md from my threads"*). `me.md` is the one worth reading closely: email shows less about what you're building than the other two, so it's the most likely to be thin. Every one of these ships a committed `.example.md` template; the real files are gitignored because they name real people, and workflows real Drive IDs. Copy a template, drop the `.example`, fill it in — or let the button do it and edit from there.
+
+A sweep without them still works; it just drafts carefully around everything it doesn't know. The first routine run on a fresh install says so in its own summary.
 
 Workflows are the one people tune most. `workflows/cold-outreach.md`, for instance, sets a 3-day silence threshold, caps at two nudges, insists the follow-up carry something new rather than "just bumping this", and can attach a Drive file (a pilot signup form, a deck) for the draft to offer. Change a number, change the behaviour — or set `enabled: false` in its frontmatter to switch a workflow off without deleting it.
 
@@ -168,9 +203,10 @@ Some of these are the interesting part — most were forced by real boundaries:
 - **Archive is a label change, never a delete.** It removes `\Inbox` via Gmail's `X-GM-LABELS`; the thread stays in All Mail. Undo re-adds it.
 - **Replies thread properly, via IMAP.** Gmail threads on the `In-Reply-To`/`References` headers, which need the original's RFC-822 Message-ID — and the Claude connector never exposes it (its message ids are Gmail's internal ones). Subject matching alone is *not* enough: replies sent without those headers start a brand-new thread. So before each send the server looks the real Message-ID up over IMAP (`UID SEARCH X-GM-MSGID` in All Mail) and sets both headers. If the lookup fails the mail still goes out, just unthreaded, and the card history says so.
 - **The UI polls local state, not Gmail.** Refreshing the page never fetches mail — only a sweep does. This keeps the app instant and makes Gmail access explicit.
-- **Rewrites use the CLI, not the API.** `claude -p` uses your existing subscription instead of billing tokens. The tradeoff is a ~7 s cold-start floor that no flag removes without breaking auth.
+- **Rewrites use the CLI, not the API.** `claude -p` uses your existing subscription instead of billing tokens. Two tradeoffs: a ~7 s cold-start floor that no flag removes without breaking auth, and a login of its own — the CLI is signed in from a terminal, not by the Claude app, and it answers `--version` either way. Setup checks by running it, since that is the only question that matters.
 - **Bounded growth.** Sync-out keeps "To do" mirroring reality, and pruning caps the live set at *To do + the last week of cleared cards*, so the app stays fast indefinitely. Full history survives in `log.jsonl`.
 - **Payments are never automated.** Renewals and forms become decision cards for you.
+- **Setup checks, it doesn't assert.** Every step on the setup screen makes the real call — Gmail, Calendar, an SMTP login, an IMAP `SELECT` — because the failures worth catching all look fine from the outside: a connector that lists as enabled and refuses, an app password that authenticates while IMAP is switched off.
 
 ## Privacy
 
@@ -189,11 +225,12 @@ The server recreates `state/` on startup, so a fresh clone runs with an empty in
 ```
 app/server.mjs                       zero-dep server: UI, card actions, compose, SMTP send, IMAP archive
 app/prune.mjs                        deletes cards cleared more than 7 days ago
-app/ui/index.html                    the card feed (tabs, drafts, tweak box, new-email box)
+bin/js                               finds a JS runtime (node or bun) and runs a script with it
+app/ui/index.html                    the card feed (tabs, drafts, tweak box, new-email box, setup)
 .claude/skills/inbox-sweep/SKILL.md  the canonical sweep procedure + card schema
 workflows/*.md                       follow-up rules (gitignored; .example.md templates ship)
 .claude/launch.json                  dev-server config
-state/                               ALL state — sweep.json, cards/card-NN.json, log.jsonl
+state/                               ALL state — sweep.json, setup.json, cards/card-NN.json, log.jsonl
 voice/voice.md                       your writing style (gitignored)
 context/me.md, context/people.md     the context engine (gitignored; .example.md templates ship)
 CLAUDE.md                            orientation + invariants; points at the skill

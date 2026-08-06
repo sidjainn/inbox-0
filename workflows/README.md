@@ -33,6 +33,8 @@ resources:                   # optional; omit if none
 
 The app's **Workflows** tab does all of this from the browser — list, edit, disable/enable, create, rewrite from an instruction ("wait a week, not 3 days"), and delete — writing these same files. Delete asks first and moves the file to `workflows/.trash/`; `mv` it back to undo, or `rm` it there to finish the job.
 
+**Your first one** is easiest from the tab: it offers each template above as a one-click copy, or writes a whole rule from a sentence — *"chase pilot signups that go quiet for 5 days, twice"* — and opens it in the editor for you to argue with. Same files either way; `cp` from a shell is exactly equivalent.
+
 Then, in prose: **what the draft must do**, **what it must never do**, and ideally one example line in your voice.
 
 ## Rules the sweep applies to all workflows

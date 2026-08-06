@@ -1,7 +1,7 @@
 // prune.mjs — delete cleared cards (sent/done/skipped/archived) that have been
 // cleared for more than PRUNE_DAYS (default 7). Pending / archive_queued cards
 // are never touched. Run by the daily sweep; hard delete, no rollup.
-// Usage: node app/prune.mjs   (PRUNE_DAYS=14 node app/prune.mjs to override)
+// Usage: bin/js app/prune.mjs   (PRUNE_DAYS=14 bin/js app/prune.mjs to override)
 
 import fs from 'node:fs';
 import path from 'node:path';

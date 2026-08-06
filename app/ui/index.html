@@ -144,9 +144,9 @@
   .tab .cnt{font-size:var(--t-micro);letter-spacing:0;background:var(--line);color:var(--ink);border-radius:999px;
     padding:1px 7px;min-width:20px;text-align:center;transition:background .18s,color .18s}
   .tab.active .cnt{background:var(--accent);color:var(--accent-ink)}
-  /* the card filters are one set; workflows is a different surface, so it sits
-     apart at the far end rather than reading as a sixth status */
-  .tab[data-tab="workflows"]{margin-left:auto}
+  /* the card filters are one set; setup and workflows are different surfaces, so
+     they sit apart at the far end rather than reading as more statuses */
+  .tab[data-tab="setup"]{margin-left:auto}
 
   /* ---------- card ---------- */
   .card{position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px;
@@ -282,7 +282,96 @@
   .stamp.done,.stamp.skipped{color:var(--ink-faint)}
   .stamp.archive_queued,.stamp.archived{color:var(--warn)}
 
+  /* ---------- setup ---------- */
+  /* The one screen written for someone who has never seen the app and is deciding
+     whether to point it at their inbox. So: prose first, one card per step, and
+     every claim it makes about the setup is something it actually checked. */
+  .intro{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:24px 26px;margin-bottom:20px;box-shadow:var(--shadow-1)}
+  .intro h2{font-family:var(--serif);font-size:var(--t-lead);font-weight:600;letter-spacing:-.01em;line-height:1.3}
+  .intro p{font-size:var(--t-small);line-height:1.65;color:var(--ink-soft);margin-top:10px}
+  .intro p b{color:var(--ink);font-weight:600}
+  /* the spine carries the step's state, the same way a card's carries its status */
+  .card.step[data-state="ok"]::before{background:var(--ok)}
+  .card.step[data-state="busy"]::before{background:var(--warn)}
+  .card.step[data-state="opt"]::before{background:var(--ink-faint)}
+  .pill{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;
+    border:1px solid currentColor;border-radius:999px;padding:3px 9px;margin-left:auto}
+  .pill.ok{color:var(--ok)} .pill.todo{color:var(--accent)}
+  .pill.busy{color:var(--warn)} .pill.opt{color:var(--ink-faint)} .pill.wait{color:var(--warn)}
+  /* text the user is meant to take somewhere else and paste — set as the block
+     it will become, wrapped rather than scrolled so all of it is visible before
+     it's copied */
+  .paste{margin-top:14px;padding:14px 16px;border:1px solid var(--line);border-left:3px solid var(--accent);
+    border-radius:9px;background:var(--card-2);font-family:var(--mono);font-size:var(--t-mono);
+    line-height:1.65;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+  .why{font-size:var(--t-small);line-height:1.65;color:var(--ink-soft);margin-top:9px}
+  .why b{color:var(--ink);font-weight:600}
+  .why code{font-family:var(--mono);font-size:.9em;background:var(--card-2);padding:1px 5px;border-radius:4px;color:var(--ink)}
+  /* what was checked, one line each — a dot you can read across the column, then
+     the thing, then what it's for or what went wrong */
+  .checks{margin-top:14px;border-top:1px solid var(--line)}
+  .check{display:flex;gap:10px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line);
+    font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-soft)}
+  .check .dot{flex:0 0 8px;width:8px;height:8px;border-radius:50%;background:var(--ink-faint);align-self:center}
+  .check[data-ok="yes"] .dot{background:var(--ok)}
+  .check[data-ok="no"] .dot{background:var(--accent)}
+  .check[data-ok="wait"] .dot{background:var(--warn)}
+  .check .what{flex:0 0 132px;color:var(--ink)}
+  .check .said{flex:1;min-width:0;overflow-wrap:anywhere}
+  .check .need{color:var(--ink-faint)}
+  /* the steps the app can't do for you: numbered, because they're done elsewhere
+     and in order */
+  .guide{margin-top:13px;padding-left:20px;font-size:var(--t-small);line-height:1.7;color:var(--ink-soft)}
+  .guide li{margin:5px 0}
+  .guide b{color:var(--ink);font-weight:600}
+  .guide code{font-family:var(--mono);font-size:.9em;background:var(--card-2);padding:1px 5px;border-radius:4px;color:var(--ink)}
+  /* The app password, typed here instead of into a file the user has to find.
+     Same grid as a workflow's fields — this is a form on a card, not a dialog. */
+  .creds{display:grid;grid-template-columns:auto 1fr;gap:9px 12px;align-items:center;margin-top:16px}
+  .creds label{font-family:var(--mono);font-size:var(--t-micro);letter-spacing:var(--track-caps);
+    text-transform:uppercase;color:var(--ink-faint);white-space:nowrap}
+  .creds input{width:100%;font-family:var(--mono);font-size:var(--t-small);color:var(--ink);background:var(--card);
+    border:1px solid var(--line);border-radius:7px;padding:9px 11px;transition:border-color .18s,box-shadow .18s}
+  .creds input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .creds input::placeholder{color:var(--ink-faint);opacity:.8;font-family:var(--serif)}
+  /* the concealed value: dots at the size the real thing would be */
+  .masked{font-family:var(--mono);letter-spacing:.12em;color:var(--ink)}
+  #cred-err:empty{display:none}
+  .step .actions{margin-top:15px;align-items:center}
+  /* the aside under a control: what it costs, what it needs, what it won't do */
+  .note{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint);margin-top:11px;line-height:1.6}
+  .note code{color:var(--ink)}
+  .step input[type="time"]{font-family:var(--mono);font-size:var(--t-small);color:var(--ink);background:var(--card);
+    border:1px solid var(--line);border-radius:8px;padding:8px 11px}
+  .step input[type="time"]:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .setup-foot{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:26px;padding-top:16px;
+    border-top:1px solid var(--line);font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint)}
+  .setup-foot .fill{flex:1}
+
   /* ---------- workflows ---------- */
+  /* What a workflow is, and four that already work. Open for someone with no
+     rules yet — this tab is where they'd learn what one even is — and folded
+     away once they have some, so the tab goes back to being a list of rules. */
+  .wf-help{margin-bottom:20px;border:1px solid var(--line);border-radius:12px;background:var(--card);
+    box-shadow:var(--shadow-1);overflow:hidden}
+  .wf-help>summary{cursor:pointer;list-style:none;padding:15px 22px;display:flex;gap:9px;align-items:center;
+    font-family:var(--mono);font-size:var(--t-mono);letter-spacing:var(--track-wide);text-transform:uppercase;
+    color:var(--accent);transition:background .15s}
+  .wf-help>summary::-webkit-details-marker{display:none}
+  .wf-help>summary::before{content:"▸";transition:transform .2s ease}
+  .wf-help[open]>summary::before{transform:rotate(90deg)}
+  .wf-help>summary:hover{background:var(--card-2)}
+  .wf-help .inner{padding:2px 24px 22px}
+  .wf-help h2{font-family:var(--serif);font-size:var(--t-lead);font-weight:600;letter-spacing:-.01em;line-height:1.3}
+  .wf-help p{font-size:var(--t-small);line-height:1.65;color:var(--ink-soft);margin-top:10px}
+  .wf-help p b{color:var(--ink);font-weight:600}
+  /* a template reads as the sentence it will enforce, with its numbers beneath */
+  .ex{display:flex;gap:14px;align-items:center;padding:13px 0;border-top:1px solid var(--line)}
+  .ex .body{flex:1;min-width:0}
+  .ex .t{font-size:var(--t-small);line-height:1.5;color:var(--ink)}
+  .ex .c{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint);margin-top:4px}
+  .ex button{white-space:nowrap;padding:7px 13px}
   .wf-new{display:flex;gap:8px;margin-bottom:20px}
   .wf-new input{flex:1;font-family:var(--serif);font-size:var(--t-small);color:var(--ink);background:var(--card);
     border:1px solid var(--line);border-radius:8px;padding:11px 13px;box-shadow:var(--shadow-1)}
@@ -522,10 +611,331 @@ async function sweep() {
   poll(true);
 }
 
+// ---------- setup: what a new install still needs ----------
+// Its own poll, like workflows: this is not card state, and while a job runs the
+// screen has to keep changing with nothing being clicked.
+let setup = null;
+let lastSetupPayload = '';
+let setupOpened = false; // the screen has had its one chance to open itself
+let setupErr = '';
+let editingCreds = false; // the app password form is open over the concealed line
+let credBusy = '';        // label while a step-3 request is in flight — rendered, so repaints keep it
+let credErr = '';
+
+async function loadSetup(force) {
+  const r = await fetch('/api/setup').catch(() => null);
+  if (!r || !r.ok) return;
+  const text = await r.text();
+  const first = !setup;
+  // never repaint over a password being typed — an unrelated job finishing
+  // elsewhere on the screen would otherwise empty the field mid-paste. Left
+  // unrecorded, so the next poll paints it as soon as the field is done with.
+  if (!force && document.activeElement?.closest?.('.creds')) return;
+  // repaint only on change, so a poll can't eat the time field mid-edit
+  if (!force && text === lastSetupPayload) return;
+  lastSetupPayload = text;
+  setup = JSON.parse(text);
+  // A new install opens here rather than on an empty To do list. Once only,
+  // never after the user has picked a tab for themselves, and never on an
+  // install that already has cards to show.
+  if (first && !setupOpened) {
+    setupOpened = true;
+    if (!setup.dismissed && setup.fresh && !setupReady()) activeTab = 'setup';
+  }
+  if (lastState) render(lastState);
+  else if (activeTab === 'setup') $('#main').innerHTML = setupHtml();
+}
+
+// The two steps without which nothing works at all. Sending, the routine and
+// workflows are real steps but the app is useful without them, so they don't
+// hold the screen open.
+function setupReady() {
+  return Boolean(setup && setup.connectors?.gmail === 'ok' && setup.context?.ok);
+}
+
+function setupDone() {
+  if (!setup) return 0;
+  const c = setup.connectors || {};
+  return [
+    c.gmail === 'ok' && c.calendar === 'ok',
+    setup.context?.ok,
+    setup.sending?.smtp === 'ok' && setup.sending?.imap === 'ok',
+    setup.schedule?.enabled,
+    setup.workflows?.count > 0,
+  ].filter(Boolean).length;
+}
+
+function pill(state) {
+  const label = { ok: 'done', busy: 'working', todo: 'needs you', opt: 'optional', wait: 'waiting' }[state];
+  return `<span class="pill ${state}">${label}</span>`;
+}
+
+function stepHtml(n, title, state, body) {
+  return `
+  <article class="card step" data-state="${state}">
+    <div class="card-top">
+      <span class="no">Step ${n}</span>
+      <span class="tag">${esc(title)}</span>
+      ${pill(state)}
+    </div>
+    ${body}
+  </article>`;
+}
+
+function whenAgo(iso) {
+  return iso ? ago(iso) : '';
+}
+
+function connectionsStep() {
+  const c = setup.connectors || {};
+  const job = c.job;
+  const cli = setup.cli || {};
+  const checked = Boolean(c.checkedAt);
+  const state = job?.running ? 'busy' : (c.gmail === 'ok' && c.calendar === 'ok' ? 'ok' : 'todo');
+  const row = (what, value, need) => {
+    const ok = value === undefined || value === null ? 'wait' : (value === 'ok' ? 'yes' : 'no');
+    const said = value === 'ok' ? 'reachable' : (value || 'not checked yet');
+    return `<div class="check" data-ok="${ok}">
+      <span class="dot"></span><span class="what">${esc(what)}</span>
+      <span class="said">${esc(said)}${need ? ` <span class="need">· ${esc(need)}</span>` : ''}</span>
+    </div>`;
+  };
+  const missing = checked && (c.gmail !== 'ok' || c.calendar !== 'ok');
+  // installed but signed out is its own failure, and the one that looks least
+  // like one: the version answers, the connectors are fine, and every button
+  // here is dead
+  const signedOut = cli.auth === 'signed-out';
+  const cliSays = cli.ok === false
+    ? `not found at ${cli.path} — install Claude Code, or set CLAUDE_BIN`
+    : cli.ok === null ? 'looking…'
+    : cli.auth === null ? `${cli.version || 'installed'} · checking sign-in…`
+    : cli.auth === 'ok' ? `${cli.version || 'installed'} · signed in`
+    : signedOut ? `${cli.version || 'installed'} · signed out`
+    : `${cli.version || 'installed'} · ${cli.detail || 'not answering'}`;
+  const cliDot = cli.ok === false || cli.auth === 'signed-out' || cli.auth === 'error' ? 'no'
+    : cli.ok && cli.auth === 'ok' ? 'yes' : 'wait';
+  return stepHtml(1, 'connections', signedOut ? 'todo' : state, `
+    <div class="why">The sweep reads your mail and your calendar through <b>Claude's own connectors</b> — you approve those once inside Claude, and this app never sees a Google credential. The check below makes one real call to each, because a connector that lists as enabled can still refuse the call.</div>
+    <div class="checks">
+      <div class="check" data-ok="${cliDot}">
+        <span class="dot"></span><span class="what">claude CLI</span>
+        <span class="said">${esc(cliSays)}
+          <span class="need">· drafts, rewrites, the daily routine</span></span>
+      </div>
+      ${row('Gmail', c.gmail, 'required — the inbox itself')}
+      ${row('Google Calendar', c.calendar, 'meeting slots in replies')}
+      ${row('Google Drive', c.drive, 'optional — files a workflow attaches')}
+    </div>
+    ${signedOut ? `
+    <div class="why"><b>The CLI is signed out.</b> Being signed into the Claude app doesn't sign in the command-line Claude, and it's the command line this app shells out to — so the check below, the voice pass, the routine, Sync now and the ai-tweak box on every card are all dark until it is. Nothing else here is wrong.</div>
+    <ol class="guide">
+      <li>Open a terminal and run <code>${esc(cli.path)}</code> — the full path, since <code>~/.local/bin</code> often isn't on your shell's PATH.</li>
+      <li>Type <code>/login</code> and follow it through the browser.</li>
+      <li>Come back and run the check. No need to restart the server.</li>
+    </ol>` : ''}
+    ${missing && !signedOut ? `<ol class="guide">
+      <li>Open Claude → <b>Settings → Connectors</b>.</li>
+      <li>Enable <b>Gmail</b> and <b>Google Calendar</b> for the account you want swept.</li>
+      <li>Run the check again — it takes about half a minute.</li>
+    </ol>` : ''}
+    <div class="actions">
+      <button class="${state === 'ok' ? '' : 'primary'} ${job?.running ? 'working' : ''}" data-setup-check
+        ${job?.running ? 'disabled' : ''}>${job?.running ? 'checking…' : (checked ? 'check again' : 'check connections')}</button>
+      ${c.checkedAt && !job?.running ? `<span class="note">checked ${esc(whenAgo(c.checkedAt))}</span>` : ''}
+    </div>
+    ${job?.error ? `<div class="err">✕ ${esc(job.error)}</div>` : ''}`);
+}
+
+function contextStep() {
+  const c = setup.context || {};
+  const files = c.files || [];
+  const job = c.job;
+  const state = job?.running ? 'busy' : (c.ok ? 'ok' : 'todo');
+  const written = files.filter(f => f.ok).length;
+  return stepHtml(2, 'your voice and context', state, `
+    <div class="why">Three plain markdown files are the whole difference between a generic draft and one that reads like you wrote it. <code>voice/voice.md</code> is <b>how you write</b> — greeting, sign-off, length, how you nudge someone who's gone quiet, which hours you keep clear. <code>context/people.md</code> is <b>who you're writing to</b>, and the register each of them gets. <code>context/me.md</code> is <b>what you're actually working on</b>, so a draft can be specific instead of hedging.</div>
+    <div class="why">The sweep loads all three before it drafts anything, and re-reads them every run — so editing a line changes the next draft, with no restart and no code. Without them a sweep still works, it just writes carefully around everything it doesn't know.</div>
+    <div class="why">Claude writes the first pass of all three from 25–40 of your own sent emails, recording the <b>patterns, not the content</b>. Then they're yours — and <code>me.md</code> is the one worth reading closely, because email shows less about what you're building than you'd think.</div>
+    <div class="checks">
+      ${files.map(f => `
+      <div class="check" data-ok="${f.ok ? 'yes' : 'no'}">
+        <span class="dot"></span><span class="what">${esc(f.name.split('/').pop())}</span>
+        <span class="said">${f.ok
+          ? `${(f.bytes / 1024).toFixed(1)} kB · written ${esc(whenAgo(f.updatedAt))}`
+          : 'not written yet'} <span class="need">· ${esc(f.is)}</span></span>
+      </div>`).join('')}
+    </div>
+    <div class="actions">
+      <button class="${c.ok ? '' : 'primary'} ${job?.running ? 'working' : ''}" data-setup-context
+        ${job?.running ? 'disabled' : ''}>${job?.running ? 'reading your sent mail…'
+          : (c.ok ? 'write them again' : (written ? 'write the missing ones' : 'read my sent mail and write them'))}</button>
+      <span class="note">${job?.running ? 'a few minutes — you can leave this page' : 'needs Gmail connected'}</span>
+    </div>
+    ${job?.error ? `<div class="err">✕ ${esc(job.error)}</div>` : ''}
+    ${!c.ok && job && !job.running && !job.error && job.said
+      ? `<div class="note">it ran but didn't write them — claude said: <i>${esc(job.said)}</i></div>` : ''}
+    <div class="note">These are also where your preferences live. Say <i>stop showing me the daily briefs from my own system</i> or <i>always card anything from my accountant</i> in chat, and Claude writes it into one of these three — never into the app or the skill, which are the same for everyone. The next sweep reads it. The sweep appends what it learns here too: a new correspondent, a changed relationship, a phrasing you keep correcting.</div>`);
+}
+
+function sendingStep() {
+  const s = setup.sending || {};
+  const both = s.smtp === 'ok' && s.imap === 'ok';
+  const state = credBusy ? 'busy' : (both ? 'ok' : (s.configured ? 'todo' : 'opt'));
+  // saved and working collapses to the concealed line; anything else shows the
+  // form, because anything else is a password that needs typing or replacing
+  const form = !s.configured || editingCreds;
+  // a check in flight says so on the row it will answer, rather than leaving the
+  // last answer — or "not checked yet" — standing as if it were current
+  const line = (value) => (credBusy ? 'checking…' : (value || 'not checked yet'));
+  const dot = (value) => (credBusy ? 'wait' : (value === 'ok' ? 'yes' : 'no'));
+  return stepHtml(3, 'sending & archiving', state, `
+    <div class="why">Claude's Gmail connector <b>cannot send mail</b> — that's deliberate, and it's why nothing leaves without your click. The app sends instead: one Gmail app password powers the <b>Send</b> button (SMTP) and <b>Archive</b> (IMAP). Only you can create that password; paste it below and the app stores it in <code>.env</code> and checks it against Gmail on the spot.</div>
+    ${form ? `
+    <ol class="guide">
+      <li>Google Account → <b>Security</b> → 2-Step Verification → <b>App passwords</b>. Create one called <code>inbox-sweep</code> and copy the 16 characters.</li>
+      <li>Gmail → Settings → <b>Forwarding and POP/IMAP</b> → <b>Enable IMAP</b>. Archive needs it; Send works without.</li>
+    </ol>
+
+    <div class="creds">
+      <label for="cred-user">gmail address</label>
+      <input type="email" id="cred-user" value="${esc(s.user || '')}" placeholder="you@gmail.com" spellcheck="false" autocomplete="off">
+      <label for="cred-pass">app password</label>
+      <input type="password" id="cred-pass" placeholder="the 16 characters — spaces are fine" autocomplete="new-password" spellcheck="false">
+      <label for="cred-name">from name</label>
+      <input type="text" id="cred-name" value="${esc(s.fromName || '')}" placeholder="the name recipients see" spellcheck="false" autocomplete="off">
+    </div>` : `
+    <div class="checks">
+      <div class="check" data-ok="yes"><span class="dot"></span><span class="what">app password</span>
+        <span class="said"><span class="masked">${esc(s.masked || '')}</span> <span class="need">· in .env, chmod 600, gitignored</span></span></div>
+      <div class="check" data-ok="${dot(s.smtp)}"><span class="dot"></span><span class="what">send · SMTP</span>
+        <span class="said">${esc(line(s.smtp))}${!credBusy && s.smtp === 'ok' ? ` <span class="need">· as ${esc(s.checkedUser || s.user || '')}</span>` : ''}</span></div>
+      <div class="check" data-ok="${dot(s.imap)}"><span class="dot"></span><span class="what">archive · IMAP</span>
+        <span class="said">${esc(line(s.imap))}</span></div>
+    </div>`}
+    <div class="actions">
+      ${form
+        ? `<button class="primary ${credBusy ? 'working' : ''}" data-setup-creds ${credBusy ? 'disabled' : ''}>${esc(credBusy || 'save and verify')}</button>
+           ${s.configured ? `<button data-setup-creds-cancel ${credBusy ? 'disabled' : ''}>cancel</button>` : ''}`
+        : `<button class="${both ? '' : 'primary'} ${credBusy ? 'working' : ''}" data-setup-send ${credBusy ? 'disabled' : ''}>${esc(credBusy || 'verify again')}</button>
+           <button data-setup-creds-edit ${credBusy ? 'disabled' : ''}>replace it</button>
+           <button data-setup-creds-clear ${credBusy ? 'disabled' : ''}>forget it</button>`}
+      ${s.checkedAt && !form && !credBusy ? `<span class="note">checked ${esc(whenAgo(s.checkedAt))}</span>` : ''}
+    </div>
+    <div class="err" id="cred-err">${esc(credErr)}</div>
+    <div class="note">It's written to <code>.env</code> in this folder and read straight from there on the next send — nothing to restart. Claude never reads that file; only the server does, to talk to Gmail.</div>
+    <div class="note">Skippable. Without it Send is disabled and Archive queues instead — say <i>approve card N</i> or <i>apply archives</i> in chat and Claude does it through Gmail.</div>`);
+}
+
+function routineStep() {
+  const s = setup.schedule || {};
+  // Confirmed means it has actually fired here. Added-but-not-yet-fired is its
+  // own state and says so — this is the one step the app can't prove on demand,
+  // so it waits for the morning rather than calling itself done.
+  const state = s.enabled ? 'ok' : (s.added ? 'wait' : 'opt');
+  const at = new Date(`2000-01-01T${s.time || '09:00'}`).toLocaleTimeString('en-IN',
+    { hour: 'numeric', minute: '2-digit', hour12: true });
+  return stepHtml(4, 'the daily routine', state, `
+    <div class="why">A <b>routine in Claude</b>, pointed at this project's <code>inbox-sweep</code> skill: every morning it runs the same sweep <b>Sync now</b> runs — fetch the last 7 days, clear anything you handled in Gmail, triage what's left, draft the replies — so the cards are waiting before you open the page. It's Claude's own schedule, not this app's, so it doesn't depend on this page being open.</div>
+    ${s.enabled ? `<div class="checks">
+      <div class="check" data-ok="yes"><span class="dot"></span><span class="what">${esc(s.name)}</span>
+        <span class="said">confirmed — it swept on its own ${esc(whenAgo(s.confirmedAt))}</span></div>
+    </div>
+    <div class="note">Nothing more to do — this is the routine reporting its own run, not a setting. Change the time in Claude → Code → Routines if you want it earlier.</div>` : `
+    <div class="why">The app writes the routine; <b>Claude in the chat creates it</b>. That's the only route that produces a <i>local</i> routine — the buttons here shell out to a headless run whose scheduler dies with the run, and the <b>Routines</b> tab's own box only makes <b>Cloud</b> routines, which run on Anthropic's servers and have never seen this folder, your mail or this skill.</div>
+    <div class="actions">
+      <input type="time" id="setup-time" value="${esc(s.time || '09:00')}" aria-label="time of the daily sweep">
+      <button data-setup-time>use this time</button>
+      <button class="primary" data-copy-routine>copy the routine</button>
+    </div>
+    <pre class="paste" id="routine-text">${esc(s.prompt || '')}</pre>
+    <ol class="guide">
+      <li><b>Paste it into an ordinary Claude chat</b> — not into the box on the Routines tab. That box makes Cloud routines only; the chat makes a local one, on this machine.</li>
+      <li>In <b>Code → Routines</b>, open the new routine and set its permissions to <b>Auto</b>. New routines default to <b>Manual</b>, which means the ${esc(at)} run stops at its first tool call and waits for you to approve it — which is not a routine.</li>
+      <li>While you're there, run it once by hand. That gets the Gmail and Calendar approvals out of the way with you watching, instead of at ${esc(at)} with nobody there.</li>
+      <li>That's it. This step turns green by itself the first morning the routine actually sweeps — it doesn't take your word for it.</li>
+    </ol>
+    <div class="note">The routine text carries the same instruction, so a run that lands in the wrong environment stops and says which machine it belongs on rather than half-running. A local routine fires while the Claude app is running — if it's closed at ${esc(at)}, the run happens at next launch.</div>
+    <div class="actions">
+      <button ${s.added ? '' : 'class="primary"'} data-setup-schedule>${s.added ? 'added — waiting for its first run' : "I've added it"}</button>
+      ${s.added ? '<button data-setup-schedule-off>never mind</button>' : ''}
+    </div>
+    <div class="note">Optional — Sync now sweeps by hand any time.</div>`}`);
+}
+
+function workflowsStep() {
+  const n = setup.workflows?.count || 0;
+  return stepHtml(5, 'workflows', n ? 'ok' : 'opt', `
+    <div class="why"><b>Workflows are the follow-ups.</b> A sweep only sees what arrived; a workflow watches what <i>you</i> sent and raises a card when a thread goes quiet — "chase a cold outreach after 3 days of silence, at most twice, and make every nudge carry something new".</div>
+    <div class="why">Nothing to do here now: the sweep works without any. When you want one, the <b>Workflows</b> tab has four working templates, and can write one from a sentence.</div>
+    <div class="actions">
+      <button data-tab="workflows">open workflows</button>
+      ${n ? `<span class="note">${n} rule${n > 1 ? 's' : ''} · ${setup.workflows.enabled} firing</span>` : ''}
+    </div>`);
+}
+
+function setupHtml() {
+  if (!setup) return '<div class="empty">loading…</div>';
+  return `
+  <div class="intro">
+    <h2>An inbox that arrives already read.</h2>
+    <p>Every morning Claude reads the last seven days of your Gmail, throws out the newsletters, and writes <b>one card per thread that actually needs you</b> — what it's about, what to do about it, and, where a reply is warranted, a draft already written in your voice. You skim the cards, fix a draft by typing a sentence at it, and click Send.</p>
+    <p><b>Claude never sends anything.</b> Every irreversible action — sending, archiving, RSVPing — is your click. Every card, draft and revision is a plain file in this folder; nothing is hidden in a database.</p>
+    <p>Five steps. Claude does the ones it can — you only have to grant what it can't grant itself.</p>
+  </div>
+  ${setupErr ? `<div class="err">✕ ${esc(setupErr)}</div>` : ''}
+  ${connectionsStep()}
+  ${contextStep()}
+  ${sendingStep()}
+  ${routineStep()}
+  ${workflowsStep()}
+  <div class="setup-foot">
+    <span class="fill">${setupDone()} of 5 done${setupReady() ? ' · the essentials are in place' : ''}</span>
+    ${setup.dismissed
+      ? '<span>this page stays in the Setup tab</span>'
+      : '<button data-setup-dismiss>don\'t open this for me again</button>'}
+  </div>`;
+}
+
+// Saving carries a secret, and verifying takes two TLS round trips to Gmail —
+// so this is both the one request in the app that must not be logged or echoed
+// back, and one slow enough that a background poll will repaint over it. The
+// busy label is therefore state the step renders from, not a class on a button
+// the next repaint would throw away.
+async function sendingAction(url, body, label) {
+  credBusy = label;
+  credErr = '';
+  // .env lands before the Gmail check comes back, so a poll mid-request would
+  // otherwise see a configured install and collapse the form out from under the
+  // save that is still running. It closes when the check answers, not before.
+  if (body?.password) editingCreds = true;
+  if (activeTab === 'setup') $('#main').innerHTML = setupHtml();
+  const r = await fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
+  }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  credBusy = '';
+  if (!r || !r.ok) credErr = out.error || 'that did not go through';
+  else if (body?.password) editingCreds = false; // saved and checked — collapse to the concealed line
+  lastSetupPayload = ''; // repaint even if the server's answer is unchanged: the busy label has to come off
+  loadSetup(true);
+}
+
+async function setupPost(pathname, body, btn) {
+  setupErr = '';
+  if (btn) { btn.disabled = true; btn.classList.add('working'); }
+  const r = await fetch(pathname, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
+  }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok) setupErr = out.error || 'that did not go through';
+  loadSetup(true);
+}
+
 // ---------- workflows: the follow-up rules, edited in place ----------
 // Not card state, so they live outside the /api/state poll and are fetched when
 // the tab is opened or after a change.
 let workflows = null;
+let wfExamples = []; // the committed templates, offered as starters
 let editingWf = null; // file open in the editor; a repaint while it's set would eat the typing
 let wfSource = null;  // that file shown as raw markdown instead of the form
 let wfErr = '';
@@ -540,6 +950,7 @@ async function loadWorkflows() {
   // emptied the tab and left it empty, with nothing scheduled to fill it again.
   if (out && Array.isArray(out.workflows)) {
     workflows = out.workflows;
+    wfExamples = Array.isArray(out.examples) ? out.examples : [];
   } else {
     wfErr = 'could not reach the server — this is the last list it gave';
     if (workflows === null) workflows = [];
@@ -781,13 +1192,40 @@ function workflowHtml(w) {
   </article>`;
 }
 
+// What a workflow is, in the tab where you'd go looking — plus the four shipped
+// templates as one-click starters. A rule you can read and argue with beats a
+// blank form when you've never written one.
+function workflowHelp() {
+  const fresh = Boolean(workflows && !workflows.length);
+  const spare = wfExamples.filter(e => !e.taken);
+  return `
+  <details class="wf-help"${fresh ? ' open' : ''}>
+    <summary>${fresh ? 'what a workflow is' : 'what a workflow is · templates'}</summary>
+    <div class="inner">
+      <h2>Workflows are the follow-ups.</h2>
+      <p>A sweep triages what <i>arrived</i>. A workflow watches what <b>you sent</b>: you asked someone for something, the thread went quiet, and on the day it crosses your threshold it raises a card with the nudge already drafted — same card, same Send button, same voice.</p>
+      <p>One markdown file per rule, and four things in it: <b>when it fires</b> (days of silence), <b>who it applies to</b>, <b>how many nudges</b> before it gives up, and in prose, what the nudge must do and must never do. This folder is read on every sweep, so an edit lands on the next one — no restart.</p>
+      <p><b>For example.</b> A cold pitch quiet for three days gets at most two nudges, and each one has to carry something new — a result, a number, a demo — never "just bumping this". A vendor sitting on a document you're owed gets chased every three days, with their manager added on the second round, and stops at three.</p>
+      ${spare.length ? `<div class="section-label">start from one of these</div>${spare.map(e => `
+      <div class="ex">
+        <div class="body">
+          <div class="t">${esc(e.trigger || e.name.replace(/_/g, ' '))}</div>
+          <div class="c">${esc(e.target)}${e.silenceDays ? ` · after ${esc(e.silenceDays)}d quiet` : ''}${e.maxFollowups ? ` · max ${esc(e.maxFollowups)}` : ''}</div>
+        </div>
+        <button data-wf-use="${esc(e.file)}">use this</button>
+      </div>`).join('')}
+      <div class="note">A copy lands in <code>workflows/</code> as yours to edit — the template stays put.</div>` : ''}
+    </div>
+  </details>`;
+}
+
 // force: this repaint is the point (a save, a fresh fetch, opening the editor).
 // Without it the call is a background repaint and yields to an open editor.
 function renderWorkflows(force) {
   if (editingWf && !force) return;
   let list;
   if (workflows === null) list = '<div class="empty">loading…</div>';
-  else if (!workflows.length) list = '<div class="empty">no workflows yet — name one above</div>';
+  else if (!workflows.length) list = '<div class="empty">no rules yet — describe one above, or take a template</div>';
   else {
     // switched-off rules are still rules — they sit under their own heading
     // rather than mixed into the live ones, so what is and isn't firing is
@@ -798,9 +1236,12 @@ function renderWorkflows(force) {
       + (off.length ? `<div class="section-label">switched off — ${off.length} not firing</div>${off.map(workflowHtml).join('')}` : '');
   }
   $('#main').innerHTML = `
+    ${workflowHelp()}
     <div class="wf-new">
-      <input type="text" id="wf-name" placeholder='new workflow — "unpaid invoice"'>
-      <button id="wf-create">create</button>
+      <input type="text" id="wf-name"
+        placeholder='describe a follow-up — "chase pilot signups that go quiet for 5 days, twice"'>
+      <button class="primary" id="wf-create">claude writes it</button>
+      <button id="wf-blank" title="a blank file to fill in yourself">blank</button>
     </div>
     ${wfErr ? `<div class="err">✕ ${esc(wfErr)}</div>` : ''}
     ${wfNote ? `<div class="wf-note">· ${esc(wfNote)}</div>` : ''}
@@ -872,18 +1313,29 @@ async function deleteWorkflow(file) {
   loadWorkflows();
 }
 
-async function createWorkflow() {
-  const input = $('#wf-name');
-  const name = input?.value.trim();
-  if (!name) return;
+// Three ways to a first rule: describe it and Claude writes the whole file,
+// take one of the shipped templates, or start from the blank form. All three
+// land in the editor, because a rule that will chase people on your behalf
+// should be read before it fires.
+async function createWorkflow(body, btn, label) {
   wfErr = '';
+  wfNote = '';
+  if (btn) { btn.disabled = true; btn.classList.add('working'); btn.textContent = label; }
   const r = await fetch('/api/workflows', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   }).catch(() => null);
   const out = r ? await r.json().catch(() => ({})) : {};
   if (!r || !r.ok) { wfErr = out.error || 'could not create'; return loadWorkflows(); }
-  editingWf = out.file; // a fresh workflow is a template — open it for filling in
+  editingWf = out.file;
   loadWorkflows();
+}
+
+function createFromInput(mode) {
+  const text = $('#wf-name')?.value.trim();
+  if (!text) return;
+  return mode === 'blank'
+    ? createWorkflow({ name: text }, $('#wf-blank'), 'creating…')
+    : createWorkflow({ describe: text }, $('#wf-create'), 'writing…');
 }
 
 const STAMPS = { sent: 'sent', done: 'done', skipped: 'skipped', archive_queued: 'queued', archived: 'archived' };
@@ -1031,15 +1483,18 @@ function render(state) {
   renderSynced();
   renderSweepRun(state.sweepRun);
 
-  if (activeTab !== 'workflows' && !TABS.some(t => t.key === activeTab)) activeTab = 'todo';
+  if (!['workflows', 'setup'].includes(activeTab) && !TABS.some(t => t.key === activeTab)) activeTab = 'todo';
   $('#tabs').innerHTML = TABS.map(t => {
     const n = cards.filter(t.match).length;
     return `<button class="tab ${t.key === activeTab ? 'active' : ''}" data-tab="${t.key}">${t.label}<span class="cnt">${n}</span></button>`;
-  }).join('') + `<button class="tab ${activeTab === 'workflows' ? 'active' : ''}" data-tab="workflows">Workflows<span class="cnt">${workflows ? workflows.length : '·'}</span></button>`;
+  }).join('')
+    + `<button class="tab ${activeTab === 'setup' ? 'active' : ''}" data-tab="setup">Setup<span class="cnt">${setup ? `${setupDone()}/5` : '·'}</span></button>`
+    + `<button class="tab ${activeTab === 'workflows' ? 'active' : ''}" data-tab="workflows">Workflows<span class="cnt">${workflows ? workflows.length : '·'}</span></button>`;
 
-  // the workflows tab is the rules, not the mail: the compose box and the card
-  // list have nothing to say there
-  $('#compose').hidden = activeTab === 'workflows';
+  // setup and workflows are the app's own furniture, not the mail: the compose
+  // box and the card list have nothing to say on either
+  $('#compose').hidden = activeTab === 'workflows' || activeTab === 'setup';
+  if (activeTab === 'setup') { $('#main').innerHTML = setupHtml(); return; }
   if (activeTab === 'workflows') { renderWorkflows(); return; }
 
   const tab = TABS.find(t => t.key === activeTab);
@@ -1126,6 +1581,7 @@ document.addEventListener('click', (e) => {
   const tab = e.target.closest('button[data-tab]');
   if (tab) {
     activeTab = tab.dataset.tab;
+    setupOpened = true; // a tab they chose; the setup screen has lost its claim on the view
     editingWf = null;
     wfSource = null;
     wfNote = '';
@@ -1133,10 +1589,51 @@ document.addEventListener('click', (e) => {
     // refetch every time, not just the first: the files change under this cache
     // — a sweep, another window, an edit — and a stale list is a wrong list
     if (activeTab === 'workflows') loadWorkflows();
+    if (activeTab === 'setup') loadSetup(true);
     if (lastState) render(lastState);
     return;
   }
-  if (e.target.closest('#wf-create')) return createWorkflow();
+  const setupCheck = e.target.closest('button[data-setup-check]');
+  if (setupCheck) return setupPost('/api/setup/connectors', {}, setupCheck);
+  const setupContext = e.target.closest('button[data-setup-context]');
+  if (setupContext) return setupPost('/api/setup/context', {}, setupContext);
+  const setupSend = e.target.closest('button[data-setup-send]');
+  if (setupSend) return sendingAction('/api/setup/sending', null, 'verifying…');
+  const credsEdit = e.target.closest('button[data-setup-creds-edit]');
+  if (credsEdit) { editingCreds = true; credErr = ''; $('#main').innerHTML = setupHtml(); $('#cred-pass')?.focus(); return; }
+  const credsCancel = e.target.closest('button[data-setup-creds-cancel]');
+  if (credsCancel) { editingCreds = false; credErr = ''; $('#main').innerHTML = setupHtml(); return; }
+  const credsClear = e.target.closest('button[data-setup-creds-clear]');
+  if (credsClear) return sendingAction('/api/setup/credentials', { clear: true }, 'forgetting…');
+  const credsSave = e.target.closest('button[data-setup-creds]');
+  if (credsSave) {
+    return sendingAction('/api/setup/credentials', {
+      user: $('#cred-user')?.value,
+      password: $('#cred-pass')?.value,
+      fromName: $('#cred-name')?.value,
+    }, 'saving and checking…');
+  }
+  const setupTime = e.target.closest('button[data-setup-time]');
+  if (setupTime) return setupPost('/api/setup/schedule', { added: setup?.schedule?.added, time: $('#setup-time')?.value }, setupTime);
+  const setupSched = e.target.closest('button[data-setup-schedule]');
+  if (setupSched) return setupPost('/api/setup/schedule', { added: true, time: $('#setup-time')?.value }, setupSched);
+  const setupSchedOff = e.target.closest('button[data-setup-schedule-off]');
+  if (setupSchedOff) return setupPost('/api/setup/schedule', { added: false, time: $('#setup-time')?.value }, setupSchedOff);
+  const copyRoutine = e.target.closest('button[data-copy-routine]');
+  if (copyRoutine) {
+    // the whole point of this step is that pasting it is the easy part
+    navigator.clipboard.writeText($('#routine-text')?.textContent || '').then(() => {
+      copyRoutine.textContent = 'copied ✓';
+      setTimeout(() => { copyRoutine.textContent = 'copy the routine'; }, 2000);
+    }, () => { copyRoutine.textContent = 'select it and copy'; });
+    return;
+  }
+  const setupDismiss = e.target.closest('button[data-setup-dismiss]');
+  if (setupDismiss) return setupPost('/api/setup/dismiss', { dismissed: true }, setupDismiss);
+  if (e.target.closest('#wf-create')) return createFromInput();
+  if (e.target.closest('#wf-blank')) return createFromInput('blank');
+  const wfUse = e.target.closest('button[data-wf-use]');
+  if (wfUse) return createWorkflow({ from: wfUse.dataset.wfUse }, wfUse, 'copying…');
   const wfEdit = e.target.closest('button[data-wf-edit]');
   if (wfEdit) { editingWf = wfEdit.dataset.wfEdit; wfSource = null; confirmDeleteWf = null; renderWorkflows(true); return; }
   const wfCancel = e.target.closest('button[data-wf-cancel]');
@@ -1173,9 +1670,10 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches('[data-tweak-input]')) tweak(e.target.dataset.tweakInput);
   if (e.key === 'Enter' && e.target.id === 'compose-input') compose();
-  if (e.key === 'Enter' && e.target.id === 'wf-name') createWorkflow();
+  if (e.key === 'Enter' && e.target.id === 'wf-name') createFromInput();
   if (e.key === 'Enter' && e.target.matches('[data-wf-tweak-input]')) tweakWorkflow(e.target.dataset.wfTweakInput);
   if (e.key === 'Enter' && e.target.matches('input.recip')) e.target.blur(); // blur → focusout saves
+  if (e.key === 'Enter' && e.target.closest('.creds')) $('[data-setup-creds]')?.click();
 });
 
 // keep the gutter counting the lines the textarea actually holds…
@@ -1227,6 +1725,9 @@ async function poll(force) {
     if (ae && (ae.isContentEditable || ae.matches?.('[data-tweak-input], input.recip, [data-wf-tweak-input], #wf-name, .wf-edit, [data-wf-field]'))) return;
     if (document.querySelector('.tweak.busy')) return;
   }
+  // the setup screen changes without anything being clicked — a job finishing, a
+  // connector check coming back — so follow it while it's open or working
+  if (activeTab === 'setup' || ['connectors', 'context'].some(k => setup?.[k]?.job?.running)) loadSetup();
   try {
     const r = await fetch('/api/state');
     const text = await r.text();
@@ -1236,6 +1737,7 @@ async function poll(force) {
   } catch { /* server restarting; retry next tick */ }
 }
 poll();
+loadSetup(); // decides, once, whether a new install lands on the setup screen
 loadWorkflows(); // one request at startup so the tab shows a count, not a placeholder
 setInterval(poll, 1500);
 // ---------- theme: light / system / dark, remembered across reloads ----------

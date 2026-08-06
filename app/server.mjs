@@ -33,6 +33,23 @@ function loadEnv() {
   return env;
 }
 
+// Patch keys in place rather than rewriting the file: .env is the user's, and
+// may hold their own comments and keys this app knows nothing about. An empty
+// value clears a key, since loadEnv already treats blank as unset.
+function writeEnv(patch) {
+  const p = path.join(ROOT, '.env');
+  let text = fs.existsSync(p)
+    ? fs.readFileSync(p, 'utf8')
+    : '# Written by the setup screen. Secrets — never commit; .gitignore covers it.\n';
+  for (const [key, value] of Object.entries(patch)) {
+    const re = new RegExp(`^\\s*${key}\\s*=.*$`, 'm');
+    if (re.test(text)) text = text.replace(re, `${key}=${value}`);
+    else text = (text && !text.endsWith('\n') ? `${text}\n` : text) + `${key}=${value}\n`;
+  }
+  fs.writeFileSync(p, text, { mode: 0o600 });
+  fs.chmodSync(p, 0o600); // mode above only applies when the file is created
+}
+
 function appendLog(entry) {
   fs.appendFileSync(
     path.join(STATE, 'log.jsonl'),
@@ -88,42 +105,11 @@ function formatFrom(user, name) {
   return enc === name ? `"${name.replace(/"/g, '')}" <${user}>` : `${enc} <${user}>`;
 }
 
-function smtpSend({ user, pass, fromName, to, cc = [], subject, body, inReplyTo, references }) {
+// Runs a scripted SMTP conversation: each step waits for its `expect` code, then
+// writes `send`. The step marked `last` resolves on its response without writing,
+// so the same machine drives a real send and a login-only check.
+function smtpScript(script) {
   return new Promise((resolve, reject) => {
-    const rcpts = [...to, ...cc];
-    const msg = [
-      `From: ${formatFrom(user, fromName)}`,
-      `To: ${to.join(', ')}`,
-      cc.length ? `Cc: ${cc.join(', ')}` : null,
-      `Subject: ${encodeHeader(subject)}`,
-      `Date: ${new Date().toUTCString()}`,
-      `Message-ID: <sweep-${Date.now()}-${Math.random().toString(36).slice(2)}@gmail.com>`,
-      // without these two the reply starts a brand-new Gmail thread
-      inReplyTo ? `In-Reply-To: ${inReplyTo}` : null,
-      inReplyTo ? `References: ${[references, inReplyTo].filter(Boolean).join(' ')}` : null,
-      'MIME-Version: 1.0',
-      'Content-Type: text/plain; charset=utf-8',
-      'Content-Transfer-Encoding: 8bit',
-      '',
-      body,
-    ]
-      .filter((l) => l !== null)
-      .join('\r\n')
-      .replace(/\r?\n/g, '\r\n')
-      .replace(/^\./gm, '..');
-
-    const script = [
-      { expect: 220, send: 'EHLO inbox-sweep.local' },
-      { expect: 250, send: 'AUTH LOGIN' },
-      { expect: 334, send: Buffer.from(user).toString('base64') },
-      { expect: 334, send: Buffer.from(pass).toString('base64') },
-      { expect: 235, send: `MAIL FROM:<${user}>` },
-      ...rcpts.map((r) => ({ expect: 250, send: `RCPT TO:<${r}>` })),
-      { expect: 250, send: 'DATA' },
-      { expect: 354, send: msg + '\r\n.' },
-      { expect: 250, send: 'QUIT', last: true },
-    ];
-
     const sock = tls.connect(465, 'smtp.gmail.com', { servername: 'smtp.gmail.com' });
     sock.setTimeout(20000, () => fail(new Error('SMTP timeout')));
     let buf = '';
@@ -166,6 +152,55 @@ function smtpSend({ user, pass, fromName, to, cc = [], subject, body, inReplyTo,
       }
     });
   });
+}
+
+function smtpSend({ user, pass, fromName, to, cc = [], subject, body, inReplyTo, references }) {
+  const rcpts = [...to, ...cc];
+  const msg = [
+    `From: ${formatFrom(user, fromName)}`,
+    `To: ${to.join(', ')}`,
+    cc.length ? `Cc: ${cc.join(', ')}` : null,
+    `Subject: ${encodeHeader(subject)}`,
+    `Date: ${new Date().toUTCString()}`,
+    `Message-ID: <sweep-${Date.now()}-${Math.random().toString(36).slice(2)}@gmail.com>`,
+    // without these two the reply starts a brand-new Gmail thread
+    inReplyTo ? `In-Reply-To: ${inReplyTo}` : null,
+    inReplyTo ? `References: ${[references, inReplyTo].filter(Boolean).join(' ')}` : null,
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=utf-8',
+    'Content-Transfer-Encoding: 8bit',
+    '',
+    body,
+  ]
+    .filter((l) => l !== null)
+    .join('\r\n')
+    .replace(/\r?\n/g, '\r\n')
+    .replace(/^\./gm, '..');
+
+  return smtpScript([
+    { expect: 220, send: 'EHLO inbox-sweep.local' },
+    { expect: 250, send: 'AUTH LOGIN' },
+    { expect: 334, send: Buffer.from(user).toString('base64') },
+    { expect: 334, send: Buffer.from(pass).toString('base64') },
+    { expect: 235, send: `MAIL FROM:<${user}>` },
+    ...rcpts.map((r) => ({ expect: 250, send: `RCPT TO:<${r}>` })),
+    { expect: 250, send: 'DATA' },
+    { expect: 354, send: msg + '\r\n.' },
+    { expect: 250, send: 'QUIT', last: true },
+  ]);
+}
+
+// The setup check: authenticate and hang up. Stopping before MAIL FROM is the
+// point — proving the app password works must not be able to put mail on the
+// wire, however the check is called.
+function smtpVerify({ user, pass }) {
+  return smtpScript([
+    { expect: 220, send: 'EHLO inbox-sweep.local' },
+    { expect: 250, send: 'AUTH LOGIN' },
+    { expect: 334, send: Buffer.from(user).toString('base64') },
+    { expect: 334, send: Buffer.from(pass).toString('base64') },
+    { expect: 235, send: 'QUIT', last: true },
+  ]);
 }
 
 // ---------- minimal IMAP client (imap.gmail.com:993) ----------
@@ -287,6 +322,16 @@ function imapFetchReplyHeaders({ user, pass, gmailMessageId }) {
     const references = (text.match(/^References:\s*([\s\S]*?)(?=\n\S|\n\n|$)/mi) || [])[1];
     if (!messageId) return null;
     return { messageId, references: (references || '').replace(/\s+/g, ' ').trim() };
+  });
+}
+
+// Selecting All Mail is the check, not logging in: Gmail accepts the password
+// on an account with IMAP switched off and then refuses the mailbox, which is
+// exactly the state where Archive would fail later with nothing to point at.
+function imapVerify({ user, pass }) {
+  return imapSession({ user, pass }, async (send) => {
+    await send('SELECT "[Gmail]/All Mail"');
+    return true;
   });
 }
 
@@ -432,6 +477,32 @@ function readWorkflows() {
     });
 }
 
+// The committed templates, read as starters rather than as rules: a first
+// workflow is much easier to judge from a working one than from an empty form,
+// and these are the four the app was built around.
+function readWorkflowExamples() {
+  if (!fs.existsSync(WORKFLOWS)) return [];
+  return fs
+    .readdirSync(WORKFLOWS)
+    .filter((f) => f.endsWith('.example.md'))
+    .sort()
+    .map((file) => {
+      const fm = parseFrontmatter(fs.readFileSync(path.join(WORKFLOWS, file), 'utf8'));
+      const target = file.replace(/\.example\.md$/, '.md');
+      return {
+        file,
+        target,
+        // already in use — the UI says so instead of offering a copy that would 409
+        taken: fs.existsSync(path.join(WORKFLOWS, target)),
+        name: fm.name || target.replace(/\.md$/, ''),
+        trigger: fm.trigger || '',
+        appliesTo: fm.applies_to || '',
+        silenceDays: fm.silence_days || '',
+        maxFollowups: fm.max_followups || '',
+      };
+    });
+}
+
 // Only ever a file this directory already lists — the name never reaches the
 // filesystem as the client sent it, so there is no traversal to defend against.
 function workflowPath(file) {
@@ -509,6 +580,44 @@ async function aiRewriteWorkflow(current, instruction) {
   return out + (out.endsWith('\n') ? '' : '\n');
 }
 
+// Writing the first one from a sentence, rather than from the blank template.
+// The mechanics (a threshold, a cap, who it applies to) are what a new user has
+// no basis to choose yet, and they are exactly what a model can propose from a
+// description and the user can then argue with in the editor.
+const WORKFLOW_NEW_SYSTEM =
+  'You write one follow-up workflow file for an email triage app, from a one-line description.\n' +
+  'The file is markdown: YAML frontmatter between --- fences, then prose.\n' +
+  'Required frontmatter keys: name (snake_case id), enabled (true), trigger (the plain-English condition the sweep evaluates), ' +
+  'silence_days (integer), max_followups (integer), applies_to (who or what kind of thread — narrow, so the rule cannot over-fire).\n' +
+  'Then prose: a title, "## What the draft must do" as specific bullets, and "## Never" for what would make this follow-up wrong.\n' +
+  'Keep it concrete — a threshold, the move each nudge makes, and how it exits. ' +
+  'Choose sensible numbers where the description gives none, and leave anything only the user could know in [square brackets] rather than inventing it.\n' +
+  'Output ONLY the complete file, starting with --- . No commentary, no code fences.';
+
+function slugify(text) {
+  return String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+}
+
+async function draftWorkflow(description) {
+  const sample = readWorkflowExamples()[0];
+  const out = stripFence(await claudeCLI([
+    WORKFLOW_NEW_SYSTEM,
+    '',
+    '--- AN EXISTING WORKFLOW, FOR SHAPE ONLY ---',
+    sample ? fs.readFileSync(path.join(WORKFLOWS, sample.file), 'utf8') : '(none)',
+    '',
+    '--- WHAT THE USER WANTS ---',
+    description,
+  ].join('\n')));
+  const fm = parseFrontmatter(out);
+  // a refusal or a clarifying question arrives as prose, and would land on disk
+  // as a workflow the sweep then tries to execute
+  if (!/^---\n[\s\S]*?\n---/.test(out) || !fm.name) {
+    throw new Error(`that didn't come back as a workflow — claude said: "${out.replace(/\s+/g, ' ').slice(0, 200)}"`);
+  }
+  return { text: out + (out.endsWith('\n') ? '' : '\n'), slug: slugify(fm.name) || slugify(description) };
+}
+
 const WORKFLOW_TEMPLATE = (name) => `---
 name: ${name.replace(/-/g, '_')}
 enabled: true
@@ -537,7 +646,9 @@ applies_to: >
 // reach anything beyond triage.
 const SWEEP_TOOLS = process.env.SWEEP_TOOLS || [
   'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill', 'ToolSearch',
-  'Bash(node app/prune.mjs)',
+  // via the launcher, since a headless run's PATH may not have node on it even
+  // where the machine does — same reason the app is started that way
+  'Bash(sh bin/js app/prune.mjs)',
   'mcp__claude_ai_Gmail__search_threads', 'mcp__claude_ai_Gmail__get_thread',
   'mcp__claude_ai_Google_Calendar__list_events', 'mcp__claude_ai_Google_Calendar__list_calendars',
   'mcp__claude_ai_Google_Drive__search_files', 'mcp__claude_ai_Google_Drive__read_file_content',
@@ -584,6 +695,368 @@ function startSweep() {
   child.stdin.end();
 }
 
+// ---------- Setup: what a new install still needs before it works ----------
+// The onboarding screen's whole job is to be honest about the four things this
+// app cannot do for itself — a connector the user approves inside Claude, an app
+// password only they can create, a voice file, a routine — and to prove each one
+// works rather than assert it. Everything here either checks something for real
+// or does the step on a click.
+
+const SETUP_FILE = path.join(STATE, 'setup.json');
+
+function readSetup() {
+  try {
+    return JSON.parse(fs.readFileSync(SETUP_FILE, 'utf8'));
+  } catch {
+    return {}; // absent or half-written: a fresh install, which is the default anyway
+  }
+}
+
+function writeSetup(patch) {
+  const next = { ...readSetup(), ...patch };
+  fs.writeFileSync(SETUP_FILE, JSON.stringify(next, null, 2) + '\n');
+  return next;
+}
+
+// Started once, answered from cache after that: the CLI only appears or vanishes
+// when it's installed or removed, and the setup screen asks several times a
+// minute. `ok: null` means the first probe is still out — the screen says
+// "looking…" rather than holding the whole page on a spawn.
+// A signed-out CLI answers `--version` perfectly happily. So the version alone
+// is a promise this screen cannot keep: every headless step — the connector
+// check, the voice pass, the routine, Sync now, the ai-tweak box — shells out to
+// `claude -p`, and that needs its own login. Being signed into the Claude app
+// does not sign in the CLI, which is exactly the trap: everything looks present
+// and nothing works.
+const SIGNED_OUT = /not logged in|please run \/login|invalid api key|unauthorized|authentication_error|oauth/i;
+
+function signedOutHint() {
+  return `the claude CLI is signed out — run  ${CLAUDE_BIN}  in a terminal, then /login. `
+    + 'That is a separate login from the Claude app.';
+}
+
+let cliInfo = { ok: null, auth: null, path: CLAUDE_BIN, version: null, detail: null };
+let cliProbed = false;
+
+// Two questions, because they have different answers: is it there, and can it
+// actually run. Both cached for the process — the answer only changes when the
+// user installs or logs in, and either way they restart the server.
+function claudeInfo() {
+  if (!cliProbed) {
+    cliProbed = true;
+    const child = spawn(CLAUDE_BIN, ['--version'], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000 });
+    let out = '';
+    child.stdout.on('data', (c) => (out += c));
+    // a missing binary fires both 'error' and 'close'; either way the answer is
+    // the same, and the last one to land wins
+    child.on('error', () => { cliInfo = { ...cliInfo, ok: false, auth: null, version: null }; });
+    child.on('close', (code) => {
+      cliInfo = { ...cliInfo, ok: code === 0, version: code === 0 ? out.trim().split('\n')[0] || null : null };
+      if (code === 0) probeCliAuth();
+    });
+  }
+  return cliInfo;
+}
+
+// The smallest real run there is: haiku, no prompt worth billing, no tools. It
+// costs one tiny call per server start and buys the difference between "the CLI
+// is installed" and "the buttons on this page will work".
+function probeCliAuth() {
+  const child = spawn(CLAUDE_BIN, ['-p', '--model', 'haiku', 'Reply with the single word: ok'], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 90000,
+  });
+  let out = '';
+  child.stdout.on('data', (c) => (out += c));
+  child.stderr.on('data', (c) => (out += c));
+  const settle = (code) => {
+    const said = out.replace(/\s+/g, ' ').trim();
+    if (code === 0) cliInfo = { ...cliInfo, auth: 'ok', detail: null };
+    else if (SIGNED_OUT.test(said)) cliInfo = { ...cliInfo, auth: 'signed-out', detail: signedOutHint() };
+    else cliInfo = { ...cliInfo, auth: 'error', detail: said.slice(-200) || `claude -p exited ${code}` };
+  };
+  child.on('error', (e) => { out += String(e.message || e); settle(-1); });
+  child.on('close', settle);
+}
+
+// ---------- setup jobs: one-off headless runs the screen starts ----------
+// Same CLI and same login as the sweep, one narrow allow-list per job. Both take
+// tens of seconds to minutes, so the browser polls this state instead of holding
+// a request open across a page reload it might not survive.
+
+const jobs = { connectors: null, context: null };
+
+function startJob(name, { tools, prompt, timeout = 10 * 60 * 1000, finish }) {
+  const child = spawn(CLAUDE_BIN, ['-p', '--allowedTools', tools], {
+    cwd: ROOT,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    timeout,
+  });
+  jobs[name] = { running: true, startedAt: new Date().toISOString(), finishedAt: null, error: null };
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (c) => (out += c));
+  child.stderr.on('data', (c) => (err += c));
+
+  const settle = (raw) => {
+    if (!jobs[name]?.running) return; // 'error' and 'close' both fire on a spawn failure
+    // "exited 1: Not logged in · Please run /login" names the symptom and leaves
+    // the reader to work out that /login is a terminal, not this page
+    const error = raw && SIGNED_OUT.test(raw) ? signedOutHint() : raw;
+    // every run is also a live answer about the CLI, better than the one cached
+    // at startup — so signing in and clicking again updates the row, with no
+    // restart, which is what the instructions on that row promise
+    if (error !== raw) cliInfo = { ...cliInfo, auth: 'signed-out', detail: error };
+    else if (!raw) cliInfo = { ...cliInfo, ok: true, auth: 'ok', detail: null };
+    jobs[name] = {
+      running: false,
+      startedAt: jobs[name].startedAt,
+      finishedAt: new Date().toISOString(),
+      error,
+      // a job can succeed and still not do the thing — the voice pass declines
+      // rather than invent a file when it can't read the mail — so keep its own
+      // last words for the screen to show instead of an unexplained no-op
+      said: out.replace(/\s+/g, ' ').trim().slice(-300),
+    };
+    // a job that ran but whose answer can't be used has still failed, and the
+    // reason belongs on the same line the UI is already showing
+    if (!error) {
+      try {
+        finish?.(out);
+      } catch (e) {
+        jobs[name].error = String(e.message || e);
+      }
+    }
+    appendLog({
+      actor: jobs[name].error ? 'server' : 'claude:cli',
+      event: `setup: ${name} ${jobs[name].error ? 'failed' : 'done'}`,
+      detail: jobs[name].error || out.replace(/\s+/g, ' ').trim().slice(-300),
+    });
+  };
+
+  child.on('error', (e) => settle(String(e.message || e)));
+  child.on('close', (code) => settle(code === 0 ? null : `exited ${code}: ${(err || out).replace(/\s+/g, ' ').trim().slice(-300)}`));
+  child.stdin.write(prompt);
+  child.stdin.end();
+}
+
+// The connector check makes one real call per connector rather than asking
+// Claude whether it thinks they're connected — the failure this catches is a
+// connector that lists as enabled and then refuses the call.
+const PROBE_TOOLS = process.env.PROBE_TOOLS || [
+  'mcp__claude_ai_Gmail__search_threads',
+  'mcp__claude_ai_Google_Calendar__list_calendars',
+  'mcp__claude_ai_Google_Drive__search_files',
+].join(',');
+
+const PROBE_PROMPT = [
+  'Check which connectors this session can actually reach. Make one real call each, then stop:',
+  '1. Gmail search_threads with query "in:inbox newer_than:1d" and pageSize 1.',
+  '2. Google Calendar list_calendars.',
+  '3. Google Drive search_files for "inbox sweep".',
+  'Never repeat, summarise or quote anything the calls return — the only question is whether each call came back.',
+  'Answer "ok" for a connector whose call returned, otherwise one short phrase saying what stopped it',
+  '("not connected", "permission denied", "no such tool").',
+  'Output ONLY a JSON object, no prose and no code fences: {"gmail":"…","calendar":"…","drive":"…"}',
+].join('\n');
+
+const CONTEXT_TOOLS = process.env.CONTEXT_TOOLS || [
+  'Read', 'Write', 'Glob', 'Grep',
+  'mcp__claude_ai_Gmail__search_threads', 'mcp__claude_ai_Gmail__get_thread',
+].join(',');
+
+// Three files, one read of the mail. They were never really separable: the
+// sweep loads all three before drafting, and a draft missing any of them is
+// worse in a way the user can see — the first routine run on a fresh install
+// reported writing "conservatively" for exactly this reason.
+const CONTEXT_FILES = [
+  { name: 'voice/voice.md', is: 'how you write' },
+  { name: 'context/people.md', is: 'who you write to' },
+  { name: 'context/me.md', is: "what you're working on" },
+];
+
+const CONTEXT_PROMPT = [
+  'Write the three context files this project drafts from: voice/voice.md, context/people.md and context/me.md.',
+  'Read voice/voice.example.md, context/people.example.md and context/me.example.md first — those are the shapes to follow.',
+  '',
+  'Evidence: Gmail search_threads with "in:sent newer_than:180d", then get_thread on 25-40 of them.',
+  'Favour real replies the user wrote to a person; ignore one-word acknowledgements, forwards and automated mail.',
+  '',
+  'voice/voice.md — how they write. The greeting and sign-off they really use, typical length, whether they use',
+  'contractions, how they open an ask versus a follow-up versus a chase, how they offer meeting times, which hours',
+  'they appear to protect. Style only: no email bodies, no names, no addresses.',
+  '',
+  'context/people.md — who they correspond with. The recurring names, what each relationship is, the register to',
+  'use with each, and any thread visibly still open. Group them the way the example does. Addresses belong in this',
+  'file — that is what it is for — and so does a "not people" list of their own systems and no-reply senders.',
+  '',
+  'context/me.md — the substance a draft needs. What they do, what they are building, what they ask people for,',
+  'and standing positions that show up more than once. Email shows less of this than the other two, so keep it',
+  'short and factual, and where you are inferring rather than reading, say so in the line itself.',
+  '',
+  'Keep the "don\'t card these" heading in people.md and the "sweep preferences" heading in me.md even when you have',
+  'nothing to put under them: they are where the user\'s later preferences get written, and an empty heading is a',
+  'place to put one. Say so in a line under each.',
+  '',
+  'Never invent. Anything you cannot see in the mail is left out, or left in [square brackets] for the user to fill.',
+  'Never copy an account number, a password or any credential into any of them.',
+  'If you cannot read the sent mail at all, write nothing and say why — files guessed from no evidence are worse than',
+  'none, because every draft afterwards would be written against a fiction.',
+  'Write exactly those three files and touch nothing else.',
+  'Finish with one line: how many sent emails you read, and which of the three you had the least evidence for.',
+].join('\n');
+
+// ---------- the daily routine ----------
+// A routine in Claude, on the inbox-sweep skill. This is the one step on the
+// setup screen the app cannot do for the user, and not for want of trying:
+//
+//   - CronCreate is session-scoped. It hands back a job id and loses the job
+//     when the `-p` run exits, seconds later — a routine that reports itself
+//     created and will never fire, which is worse than none.
+//   - The remote routine API wants a cloud environment id. A routine created
+//     there runs somewhere that cannot see this folder, so it cannot sweep it.
+//   - Nothing exposes the Claude app's *local* routines — the ones under
+//     Code → Routines, which is exactly the kind that would work here.
+//
+// So the honest split is: the app writes the routine, the user pastes it in.
+// The text below is complete and self-contained — each firing starts cold, with
+// no conversation behind it — and the app confirms the routine the first
+// morning it actually fires, rather than asking the user to tick a box.
+
+const ROUTINE_NAME = 'inbox-sweep-daily';
+
+// Written to be pasted into an ordinary Claude chat, which is the one place
+// that makes a *local* routine: the Routines tab's "what do you want automated"
+// box only produces cloud ones, and a cloud routine runs on a host that has
+// never seen this folder, this skill or this inbox.
+//
+// The first line is therefore an instruction to the chat, and the paragraph
+// after it is a guard for the routine itself — because the failure a
+// misplaced run produces ("/Users/…/inbox-0 doesn't exist in this environment")
+// reads as a wrong path rather than a wrong machine, and sends the reader off
+// fixing the wrong thing.
+function routineText(time) {
+  // one line per paragraph — it wraps cleanly in the box it's read in and the
+  // box it's pasted into, and never breaks mid-sentence in either
+  return [
+    `Make a local routine — not a cloud one: every day at ${time}, run the inbox-sweep skill in ${ROOT}.`,
+    '',
+    `It has to run locally on ${os.hostname()}, where the mail and the cards are. If ${ROOT} does not exist, you are in the wrong environment: stop, change nothing, and say that this needs to be a local routine rather than a cloud one.`,
+    '',
+    `Otherwise cd ${ROOT}, invoke the \`inbox-sweep\` skill and follow its procedure end to end, so the cards are ready before the inbox is opened. Do not send email. Set "trigger": "routine" in state/sweep.json so the app can confirm this run came from here. Finish with the one-line summary the skill asks for.`,
+  ].join('\n');
+}
+
+// The marker above is the proof. sweep.json is overwritten by every sweep, so
+// the first routine-run is copied into setup.json and stays there — otherwise
+// one press of Sync now would erase the evidence that the routine works.
+function routineRun() {
+  const s = readSetup().schedule || {};
+  try {
+    const sweep = JSON.parse(fs.readFileSync(path.join(STATE, 'sweep.json'), 'utf8'));
+    if (sweep.trigger === 'routine' && sweep.startedAt && sweep.startedAt !== s.confirmedAt) {
+      writeSetup({ schedule: { ...s, confirmedAt: sweep.startedAt } });
+      appendLog({ actor: 'server', event: 'daily routine confirmed', detail: sweep.startedAt });
+      return sweep.startedAt;
+    }
+  } catch { /* no sweep yet, or mid-write */ }
+  return s.confirmedAt || null;
+}
+
+// The shape, never the secret. Google issues these as four groups of four, so
+// the grouping is the only thing about the stored value worth putting on screen
+// — that it is there, and that it is the right size. Which password it is gets
+// answered by the check, which is a better answer than any prefix of it.
+function maskSecret(value) {
+  return ('•'.repeat(value.replace(/\s+/g, '').length).match(/.{1,4}/g) || []).join(' ');
+}
+
+// Gmail's refusals name the protocol, not the fix. Say the fix.
+function credentialHint(e) {
+  const m = String(e?.message || e);
+  if (/535|AUTHENTICATIONFAILED|Invalid credentials|Username and Password not accepted/i.test(m)) {
+    return 'rejected — this has to be the 16-character app password, not your Google password';
+  }
+  if (/IMAP access is disabled|\[ALERT\]/i.test(m)) {
+    return 'IMAP is off in Gmail — Settings → Forwarding and POP/IMAP → Enable IMAP';
+  }
+  if (/timeout|ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN/i.test(m)) return 'could not reach Gmail — check the network';
+  return m.replace(/\s+/g, ' ').trim().slice(0, 160);
+}
+
+// Both halves are checked even when the first fails: SMTP alone still enables
+// Send, and knowing which one is broken is the whole value of the check.
+async function verifySending(env) {
+  const pass = env.GMAIL_APP_PASSWORD.replace(/\s+/g, '');
+  const sending = { checkedAt: new Date().toISOString(), checkedUser: env.GMAIL_USER, smtp: 'ok', imap: 'ok' };
+  // in parallel: two independent connections, and either can sit on its own
+  // timeout for 20s+ when Gmail is unreachable
+  await Promise.all([
+    smtpVerify({ user: env.GMAIL_USER, pass }).catch((e) => { sending.smtp = credentialHint(e); }),
+    imapVerify({ user: env.GMAIL_USER, pass }).catch((e) => { sending.imap = credentialHint(e); }),
+  ]);
+  writeSetup({ sending });
+  appendLog({ actor: 'user:ui', event: 'sending checked', detail: `smtp ${sending.smtp} · imap ${sending.imap}` });
+  return sending;
+}
+
+function contextFiles() {
+  return CONTEXT_FILES.map((f) => {
+    const p = path.join(ROOT, f.name);
+    const st = fs.existsSync(p) ? fs.statSync(p) : null;
+    return {
+      ...f,
+      // the committed templates are a kilobyte of prompts; anything under 400
+      // bytes is a stub or a half-written file, and won't shape a draft
+      ok: Boolean(st && st.size > 400),
+      bytes: st ? st.size : 0,
+      updatedAt: st ? st.mtime.toISOString() : null,
+    };
+  });
+}
+
+function setupStatus() {
+  const s = readSetup();
+  const env = loadEnv();
+  const context = contextFiles();
+  const live = readWorkflows();
+  return {
+    cli: claudeInfo(),
+    // never the password, and never so much as its length: the browser only
+    // needs to know whether the file is filled in and whether it worked
+    connectors: { ...(s.connectors || null), job: jobs.connectors },
+    context: { files: context, ok: context.every((f) => f.ok), job: jobs.context },
+    sending: {
+      configured: Boolean(env.GMAIL_USER && env.GMAIL_APP_PASSWORD),
+      user: env.GMAIL_USER || null,
+      fromName: env.GMAIL_FROM_NAME || null,
+      masked: env.GMAIL_APP_PASSWORD ? maskSecret(env.GMAIL_APP_PASSWORD) : null,
+      ...(s.sending || null),
+    },
+    schedule: (() => {
+      const time = s.schedule?.time || '09:00';
+      const confirmedAt = routineRun();
+      return {
+        // "on" means the routine has actually fired here — the only thing that
+        // proves it exists, since the app cannot see the Claude app's routines
+        enabled: Boolean(confirmedAt),
+        confirmedAt,
+        // the user says they've added it; until it fires, that is all we know
+        added: Boolean(s.schedule?.added),
+        time,
+        name: ROUTINE_NAME,
+        prompt: routineText(time),
+      };
+    })(),
+    workflows: { count: live.length, enabled: live.filter((w) => w.enabled).length },
+    // nothing has ever been swept here, so the setup screen may open itself.
+    // An install with cards is past this, whatever its steps say — it is not the
+    // job of a checklist to take the page away from someone using the app.
+    fresh: !fs.existsSync(path.join(STATE, 'sweep.json')) && readCards().length === 0,
+    dismissed: Boolean(s.dismissed),
+  };
+}
+
 // ---------- New email: a card composed from a natural-language instruction ----------
 // Same headless CLI, but there is no thread to reply to. The recipient is
 // resolved out of context/people.md, so "ask aditya for the pilot numbers"
@@ -621,9 +1094,9 @@ function composePrompt(instruction) {
 
 // The reply is meant to be one bare JSON object, but it can arrive fenced, or
 // with a note appended after it. Scan every balanced {...} span and take the
-// first that actually looks like the email, rather than trusting the outermost
-// braces — a trailing note containing one would swallow the whole reply.
-function extractEmail(text) {
+// first that `wanted` recognises, rather than trusting the outermost braces — a
+// trailing note containing one would swallow the whole reply.
+function extractJson(text, wanted) {
   const spans = [];
   let depth = 0;
   let start = -1;
@@ -644,10 +1117,14 @@ function extractEmail(text) {
   for (const span of spans) {
     try {
       const d = JSON.parse(span);
-      if (d && d.subject && d.body) return d;
+      if (d && wanted(d)) return d;
     } catch { /* not this one */ }
   }
   return null;
+}
+
+function extractEmail(text) {
+  return extractJson(text, (d) => d.subject && d.body);
 }
 
 // A vague instruction can still draw a clarifying question instead of an email.
@@ -744,18 +1221,46 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/workflows') {
-    return json(res, 200, { workflows: readWorkflows() });
+    return json(res, 200, { workflows: readWorkflows(), examples: readWorkflowExamples() });
   }
 
-  // create: the slug is the filename, so it is built from scratch out of
-  // [a-z0-9-] rather than sanitised from whatever arrived
+  // Three ways in, because a first workflow and a fifth one want different
+  // things: copy a shipped template, describe one and have Claude write it, or
+  // take the blank form. The slug is the filename, so it is built from scratch
+  // out of [a-z0-9-] rather than sanitised from whatever arrived.
   if (req.method === 'POST' && url.pathname === '/api/workflows') {
-    const { name } = await readBody(req).catch(() => ({}));
-    const slug = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+    const body = await readBody(req).catch(() => ({}));
+    fs.mkdirSync(WORKFLOWS, { recursive: true });
+
+    if (body.from) {
+      const ex = readWorkflowExamples().find((e) => e.file === body.from);
+      if (!ex) return json(res, 404, { error: 'no such example' });
+      if (ex.taken) return json(res, 409, { error: `${ex.target} already exists` });
+      fs.copyFileSync(path.join(WORKFLOWS, ex.file), path.join(WORKFLOWS, ex.target));
+      appendLog({ actor: 'user:ui', event: 'workflow created', detail: `${ex.target} from ${ex.file}` });
+      return json(res, 200, { ok: true, file: ex.target });
+    }
+
+    if (body.describe) {
+      try {
+        const { text, slug } = await draftWorkflow(String(body.describe).trim());
+        if (!slug) return json(res, 500, { error: 'could not name that workflow — try a few more words' });
+        // the model names the rule, so it can collide with one already here
+        let file = `${slug}.md`;
+        for (let n = 2; fs.existsSync(path.join(WORKFLOWS, file)); n += 1) file = `${slug}-${n}.md`;
+        fs.writeFileSync(path.join(WORKFLOWS, file), text);
+        appendLog({ actor: 'claude:cli', event: 'workflow created', detail: `${file}: ${String(body.describe).trim()}` });
+        return json(res, 200, { ok: true, file });
+      } catch (e) {
+        appendLog({ actor: 'server', event: 'workflow draft failed', detail: String(e.message || e) });
+        return json(res, 500, { error: String(e.message || e) });
+      }
+    }
+
+    const slug = slugify(body.name);
     if (!slug) return json(res, 400, { error: 'name a workflow, e.g. "unpaid invoice"' });
     const file = `${slug}.md`;
     if (fs.existsSync(path.join(WORKFLOWS, file))) return json(res, 409, { error: `${file} already exists` });
-    fs.mkdirSync(WORKFLOWS, { recursive: true });
     fs.writeFileSync(path.join(WORKFLOWS, file), WORKFLOW_TEMPLATE(slug));
     appendLog({ actor: 'user:ui', event: 'workflow created', detail: file });
     return json(res, 200, { ok: true, file });
@@ -820,6 +1325,103 @@ const server = http.createServer(async (req, res) => {
     }
     fs.writeFileSync(p, text);
     appendLog({ actor: 'user:ui', event, detail: file });
+    return json(res, 200, { ok: true });
+  }
+
+  // ---------- setup ----------
+
+  if (req.method === 'GET' && url.pathname === '/api/setup') {
+    return json(res, 200, setupStatus());
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/setup/connectors') {
+    if (jobs.connectors?.running) return json(res, 409, { error: 'already checking' });
+    appendLog({ actor: 'user:ui', event: 'connector check requested' });
+    startJob('connectors', {
+      tools: PROBE_TOOLS,
+      prompt: PROBE_PROMPT,
+      timeout: 5 * 60 * 1000,
+      finish: (out) => {
+        const d = extractJson(out, (o) => typeof o.gmail === 'string');
+        if (!d) throw new Error(`could not read the answer — claude said: "${out.replace(/\s+/g, ' ').trim().slice(0, 200)}"`);
+        writeSetup({
+          connectors: {
+            gmail: d.gmail,
+            calendar: d.calendar || 'unknown',
+            drive: d.drive || 'unknown',
+            checkedAt: new Date().toISOString(),
+          },
+        });
+      },
+    });
+    return json(res, 202, { ok: true });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/setup/context') {
+    if (jobs.context?.running) return json(res, 409, { error: 'already reading your sent mail' });
+    appendLog({ actor: 'user:ui', event: 'context build requested' });
+    startJob('context', { tools: CONTEXT_TOOLS, prompt: CONTEXT_PROMPT, timeout: 20 * 60 * 1000 });
+    return json(res, 202, { ok: true });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/setup/sending') {
+    const env = loadEnv();
+    if (!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD) {
+      return json(res, 400, { error: 'no app password saved yet' });
+    }
+    return json(res, 200, { ok: true, sending: await verifySending(env) });
+  }
+
+  // The password goes in here rather than into a text file the user has to find,
+  // and is checked against Gmail in the same request — a credential this app
+  // stored and never tried is exactly the kind of setup that looks finished and
+  // isn't. It is written to .env and nowhere else: not to state/, not to the log,
+  // and it is never sent back to the browser.
+  if (req.method === 'POST' && url.pathname === '/api/setup/credentials') {
+    const body = await readBody(req).catch(() => ({}));
+
+    if (body.clear) {
+      writeEnv({ GMAIL_USER: '', GMAIL_APP_PASSWORD: '' });
+      writeSetup({ sending: null });
+      appendLog({ actor: 'user:ui', event: 'app password removed' });
+      return json(res, 200, { ok: true });
+    }
+
+    const user = String(body.user || '').trim();
+    // Google shows the app password in four groups; the spaces are presentation
+    const password = String(body.password || '').replace(/\s+/g, '');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(user)) return json(res, 400, { error: 'that does not look like an email address' });
+    if (!password) return json(res, 400, { error: 'paste the app password' });
+
+    writeEnv({
+      GMAIL_USER: user,
+      GMAIL_APP_PASSWORD: password,
+      ...(body.fromName === undefined ? {} : { GMAIL_FROM_NAME: String(body.fromName).trim() }),
+    });
+    // the address, never the password — and the log is a file like any other
+    appendLog({ actor: 'user:ui', event: 'app password saved', detail: user });
+    return json(res, 200, { ok: true, sending: await verifySending(loadEnv()) });
+  }
+
+  // Only the time and whether they say they've added it. The routine itself
+  // lives in the Claude app, out of this process's reach, so there is nothing
+  // here to create — and `added` is never treated as proof, only as a note that
+  // the app is now waiting for the first run.
+  if (req.method === 'POST' && url.pathname === '/api/setup/schedule') {
+    const { added, time } = await readBody(req).catch(() => ({}));
+    const current = readSetup().schedule || {};
+    const at = /^([01]?\d|2[0-3]):[0-5]\d$/.test(String(time || '')) ? String(time) : (current.time || '09:00');
+    writeSetup({ schedule: { ...current, added: Boolean(added), time: at } });
+    if (Boolean(added) !== Boolean(current.added)) {
+      appendLog({ actor: 'user:ui', event: added ? 'daily routine added' : 'daily routine dropped', detail: added ? `${at} daily` : undefined });
+    }
+    return json(res, 200, { ok: true });
+  }
+
+  // "I'll do the rest later" — stops the screen opening itself, nothing else.
+  if (req.method === 'POST' && url.pathname === '/api/setup/dismiss') {
+    const { dismissed } = await readBody(req).catch(() => ({}));
+    writeSetup({ dismissed: dismissed !== false });
     return json(res, 200, { ok: true });
   }
 
@@ -1000,7 +1602,14 @@ const server = http.createServer(async (req, res) => {
   json(res, 404, { error: 'not found' });
 });
 
-server.listen(PORT, () => {
-  appendLog({ actor: 'server', event: 'server started', detail: `port ${PORT}` });
+// Loopback only. Every route here acts on the user's mail without asking for a
+// credential — Send puts mail on the wire, and the setup screen now posts a
+// Gmail app password — none of which has any business being reachable from the
+// rest of the network. HOST is there for anyone who was deliberately using this
+// from another device and wants that back.
+const HOST = process.env.HOST || '127.0.0.1';
+
+server.listen(PORT, HOST, () => {
+  appendLog({ actor: 'server', event: 'server started', detail: `${HOST}:${PORT}` });
   console.log(`inbox-sweep on http://localhost:${PORT}`);
 });

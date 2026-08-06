@@ -32,3 +32,11 @@ Suggested register scale — adapt to how you actually write:
 ## Not people
 `<addresses that are your own systems, newsletters, or no-reply senders>` — never treat these
 as correspondents needing a considered reply.
+
+## Don't card these
+Senders whose mail you don't want to see on a card at all — your own automated briefs, a
+mailing list you read in place, a service that mails you daily. The sweep checks this before
+it triages, skips them, and counts them in the sweep summary rather than dropping them silently.
+Say it once here (or in chat, and Claude writes it here) and it holds for every later sweep.
+
+- `<address or sender name>` — <why, in your words: "I read these in place">.
