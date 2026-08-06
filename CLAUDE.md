@@ -69,11 +69,13 @@ This app is meant to be handed to someone else. So there is a hard line through 
 When the user asks for something — *"don't show morning briefs from ek-ai"*, *"always card anything from my accountant"*, *"stop offering 9am slots"* — write it, **in their words**, into:
 
 - `voice/voice.md` — how a draft reads: greeting, length, tone, how they decline, meeting windows.
-- `context/people.md` — anything keyed to a person or sender: register, open threads, and the **don't card these** list.
+- `context/people.md` — anything keyed to a person or sender: who they are, the register, and the **don't card these** list. Durable facts only — what's open with someone is derived from the cards each sweep, never stored here.
 - `context/me.md` — the user and their standing decisions: **sweep preferences** that aren't about one sender.
 - `workflows/*.md` — when a follow-up fires, how many, in what tone.
 
 Then log it and tell them which file it landed in. The sweep reads all four every run, so a preference stated once keeps applying with nothing to remember and nothing to re-deploy. If a request genuinely can't be expressed there, that's a gap in the memory layer worth naming — say so rather than quietly patching the skill.
+
+**Asked for is not the same as inferred.** Everything above is the user stating a preference, and a stated preference is written straight into the file they named — `me.md` included. What a *sweep* works out on its own is held to a stricter rule: it may write `voice/voice.md` and `context/people.md` itself, but `context/me.md` it may only propose, as a card carrying the exact line and its heading. That file is the user's account of themselves, inferred from an outbox, and every line in it gets asserted in their name to someone else. Write what they said; propose what you concluded.
 
 ## Rules
 

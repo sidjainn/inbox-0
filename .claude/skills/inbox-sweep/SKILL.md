@@ -34,9 +34,28 @@ Three files supply everything a good draft needs. Load all three at the start of
 | `context/me.md` | **Substance** — who the user is, what they're building, track record, standing positions, and what they've asked a sweep to always or never do |
 | `context/people.md` | **Relationship** — who the correspondent is, the register to use, and who is not to be carded at all |
 
-**Retrieval, per draft.** Before writing a reply, assemble: the correspondent's entry in `people.md` → the relevant part of `me.md` → the thread itself → past threads with that person (`search_threads from:<their email> OR to:<their email>`) when history matters (a follow-up, a re-engagement, anything referencing "as discussed"). Draft from that, not from the single email in isolation.
+**Retrieval, per draft.** Before writing a reply, assemble: the correspondent's entry in `people.md` → the relevant part of `me.md` → **what is currently open with them** → the thread itself → past threads with that person (`search_threads from:<their email> OR to:<their email>`) when history matters (a follow-up, a re-engagement, anything referencing "as discussed"). Draft from that, not from the single email in isolation.
 
-**Keep the context files alive.** When a sweep reveals something durable — a new recurring correspondent, a changed relationship, a new standing position, a project moving on — append a bullet to `people.md` or `me.md` and note it in the log. Keep entries short; these are working notes, not dossiers. Never write credentials, account numbers, PAN/passwords, or API tokens into them.
+**Derive what's open; never read it from a file.** "Still waiting on their reply", "they owe me the deck", "we're mid-negotiation" — work that out at retrieval time from their other cards in `state/cards/` (a `pending` card is by definition unfinished) and from `log.jsonl` for anything already cleared. That view is correct by construction: step 4b re-checks every pending card against Gmail each sweep, and 4c retires the ones whose moment has passed. A line in `people.md` saying the same thing is a second copy that no step verifies, and it decays within days — a thread they answered on Tuesday still reads as open on Friday, and the draft opens by chasing something they already have. One copy, and let it be the checked one.
+
+**Keep the context files alive.** These files are only as good as their last update, and a sweep sees more of what changed than the user does. So a sweep maintains them — under a split that says who owns which. (This governs what *you* conclude. A preference the user states out loud goes straight into the file they named, `me.md` included — that's the section above, and it is not affected by anything here.)
+
+| File | Who writes it | How |
+|---|---|---|
+| `voice/voice.md` | you | append a distilled style rule directly (step 10) |
+| `context/people.md` | you | append or amend a correspondent's **durable** facts directly — never what's open with them |
+| `context/me.md` | **the user** | never edit it — propose the line and let them apply it |
+
+`me.md` is the user's own account of themselves, and a sweep only ever sees them through their outbox. Inferring from a handful of emails that a position has moved, and writing that into the file they wrote by hand, is how a later draft ends up asserting something they never decided. So when a sweep turns up something that belongs in `me.md` — a project that shipped, a standing position that has changed, a preference stated in passing — raise a `category: "task"` card carrying the **exact line you would add and the heading it goes under**, log it (`event: "context change proposed"`), and stop there. The user applies it or clears the card.
+
+**Date anything whose truth is tied to a moment.** Most of what's left in these files is durable, but not all of it — a role, a company, a stage ("raising", "in pilot"), what someone is working on now. Write those with a trailing `(as of YYYY-MM-DD)` and re-date the line whenever you amend it. The date is what makes staleness *visible*; without it every line looks equally current and there's no way to tell a fact from a fossil.
+
+- **Contradicted by what you just read** → in `people.md`, amend the line and re-date it; in `me.md`, propose it. Evidence is what moves a line, in either file.
+- **Old, with no evidence either way** → leave it exactly as it is and say so: list it in `sweep.json` under `contextStale` (file, the line, its date) and mention it in the closing report. **Age is never a reason to delete a fact** — the same rule 4c holds for cards, and for the same reason. A standing position stated two years ago is usually still the position; deleting it because the calendar moved silently strips context from every later draft and nobody finds out until one reads wrong.
+
+**Snapshot before you write.** The first time a run edits a context file, copy it as-is to `context/.history/<name>.<ISO timestamp>.md` first. Then append the `log.jsonl` line (`event: "context updated"`) naming the file, the snapshot, and **the text you added, verbatim**. Between the two, every automatic edit is both visible and reversible: the user can see what a sweep added without diffing anything, and undo it by copying the snapshot back. An edit nobody can see or take back is not worth the freshness it buys — and it is the thing that makes writing these files unsupervised defensible at all. `context/` is gitignored, so the snapshots stay local; `app/prune.mjs` ages them out on the same window as cleared cards.
+
+Keep every entry short; these are working notes, not dossiers. Never write credentials, account numbers, PAN/passwords, or API tokens into any of them.
 
 ## Tools required
 - Gmail connector: `search_threads`, `get_thread` (read only + `create_draft` for the "approve" flow — never send).
@@ -96,7 +115,7 @@ Three files supply everything a good draft needs. Load all three at the start of
 
 9. **Write state.**
    - One file per card: `state/cards/card-NN.json` (zero-padded id).
-   - Overwrite `state/sweep.json` with `{sweepId, startedAt, windowDays:7, windowFrom, threadsSeen, newCards, newslettersSkipped, dedupSkipped, threadsExcluded, cards}`. Add `"trigger": "routine"` **only** when the run was started by the daily routine (its prompt asks for it) — that field is how the setup screen confirms the routine is really firing, so never set it on a manual or chat-started sweep. Use a fresh `sweepId` (e.g. today's date, add a suffix for a second run same day).
+   - Overwrite `state/sweep.json` with `{sweepId, startedAt, windowDays:7, windowFrom, threadsSeen, newCards, newslettersSkipped, dedupSkipped, threadsExcluded, contextStale, cards}`. Add `"trigger": "routine"` **only** when the run was started by the daily routine (its prompt asks for it) — that field is how the setup screen confirms the routine is really firing, so never set it on a manual or chat-started sweep. Use a fresh `sweepId` (e.g. today's date, add a suffix for a second run same day).
    - Append one line per action to `state/log.jsonl` (`{ts, actor:"claude", event, ...}`).
 
 9b. **Follow-up workflows.** Beyond the inbox, check what's gone quiet and raise follow-up cards.
@@ -116,7 +135,7 @@ Three files supply everything a good draft needs. Load all three at the start of
 
 10. **Learn from corrections (distillation — runs in this same daily pass).** The corrections you already collected are the highest-value signal in the system; fold them in rather than discarding them:
     - Read the recent `log.jsonl` entries for `tweak requested` (explicit instructions) and, for cards with `draft.originalBody`, diff `originalBody` → current `body` (what you wrote vs what the user actually kept).
-    - Distil only **repeated, consistent** patterns into a durable rule, appended to `voice/voice.md` (style) or the relevant entry in `context/people.md` (per-person). One line per rule, plainly worded.
+    - Distil only **repeated, consistent** patterns into a durable rule, appended to `voice/voice.md` (style) or the relevant entry in `context/people.md` (per-person). One line per rule, plainly worded. These are context-file writes like any other — **snapshot first**, and if the rule belongs in `me.md`, propose it rather than writing it (see the context engine section).
     - **Ignore noise.** Single one-offs, experiments, and self-contradicting pairs are not signal — e.g. an "add X" followed later by "remove X" on the same card is the user testing the feature, not a preference. Require a pattern to repeat across *different* cards before it becomes a rule.
     - Never let a learned rule override an explicit instruction in the moment.
     - Log each rule you add (`event: "learned rule"`) so the user can see — and delete — what the system inferred.
