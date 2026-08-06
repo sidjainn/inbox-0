@@ -562,12 +562,12 @@ function whenLabel(iso) {
   if (!iso) return '';
   const secs = (Date.now() - new Date(iso).getTime()) / 1000;
   return secs < 86400 ? ago(iso)
-    : new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+    : new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
 }
 // the exact moment, for the hover tooltip
 function whenTitle(iso) {
   return iso ? new Date(iso).toLocaleString('en-IN',
-    { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }) : '';
+    { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }) : '';
 }
 
 function renderSynced() {
@@ -576,7 +576,7 @@ function renderSynced() {
     ? '<span class="send-ok">send enabled</span>'
     : '<span class="send-off" title="create a gmail app password and fill .env (see .env.example) — or say &quot;approve card N&quot; in chat for a gmail draft">send disabled</span>';
   if (!lastSweepAt) { el.innerHTML = `no sweep yet — hit sync now · ${send}`; return; }
-  const abs = new Date(lastSweepAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+  const abs = new Date(lastSweepAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
   el.innerHTML = `last synced ${esc(abs)} · looks back 7 days · ${send}`;
 }
 
