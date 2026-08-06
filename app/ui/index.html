@@ -1424,6 +1424,10 @@ function cardHtml(c, smtpReady) {
       const off = !smtpReady ? 'disabled title="fill .env to enable Send"'
         : noTo ? 'disabled title="no recipient resolved — name them or give an address in chat"' : '';
       btns.push(`<button class="primary" data-act="send" data-card="${c.id}" ${off}>${isCompose ? 'send email' : 'send reply'}</button>`);
+      // Same draft, same threading, nothing sent — it lands in Gmail's Drafts on
+      // the thread for you to read and send there. Same app password as Send, so
+      // it's live under exactly the same condition.
+      btns.push(`<button data-act="gmail_draft" data-card="${c.id}" ${off || 'title="put this in Gmail Drafts on the thread — nothing is sent"'}>draft in gmail</button>`);
     }
     if (c.kind === 'bulk') {
       btns.push(`<button data-act="archive" data-card="${c.id}">archive all ${c.threads.length}</button>`);
@@ -1498,8 +1502,14 @@ function render(state) {
     setTimeout(() => $('#main').classList.remove('stagger'), 900); }
 }
 
+// what a button says while it works, and what it goes back to if it fails —
+// the default restore ("undo_archive" → "undo archive") is wrong for any label
+// that isn't just its action name with the underscore taken out
+const ACT_BUSY = { send: 'sending…', gmail_draft: 'drafting…' };
+const ACT_LABEL = { gmail_draft: 'draft in gmail' };
+
 async function act(id, action, btn) {
-  if (btn) { btn.disabled = true; btn.classList.add('working'); btn.textContent = action === 'send' ? 'sending…' : '…'; }
+  if (btn) { btn.disabled = true; btn.classList.add('working'); btn.textContent = ACT_BUSY[action] || '…'; }
   const r = await fetch(`/api/card/${id}/action`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }),
   });
@@ -1507,7 +1517,7 @@ async function act(id, action, btn) {
   if (!r.ok) {
     const err = document.querySelector(`[data-err="${id}"]`);
     if (err) err.textContent = '✕ ' + (out.error || r.statusText);
-    if (btn) { btn.disabled = false; btn.classList.remove('working'); btn.textContent = action.replace('_', ' '); }
+    if (btn) { btn.disabled = false; btn.classList.remove('working'); btn.textContent = ACT_LABEL[action] || action.replace('_', ' '); }
     return;
   }
   poll(true); // explicit click — force repaint past the focus guard (drops the spinner with the old DOM)

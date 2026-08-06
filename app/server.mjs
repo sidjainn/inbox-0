@@ -249,10 +249,13 @@ function imapSession({ user, pass }, job) {
       reject(err);
     }
 
-    function send(command) {
+    // `literal` is for the commands that carry a payload (APPEND). The server
+    // answers those with a `+` continuation first and only then accepts the
+    // bytes, so the payload is held here until that line arrives.
+    function send(command, literal) {
       return new Promise((res, rej) => {
         const tag = 'A' + ++tagN;
-        queue.push({ tag, res, rej, lines: [] });
+        queue.push({ tag, res, rej, lines: [], literal });
         sock.write(tag + ' ' + command + '\r\n');
       });
     }
@@ -267,10 +270,20 @@ function imapSession({ user, pass }, job) {
         if (!greeted) { greeted = true; run().catch(fail); continue; }
         const cur = queue[0];
         if (!cur) continue;
+        // "+ go ahead" — the server is ready for the literal this command owes it
+        if (line.startsWith('+') && cur.literal !== undefined) {
+          const payload = cur.literal;
+          cur.literal = undefined; // once only, however many continuations arrive
+          sock.write(payload + '\r\n');
+          continue;
+        }
         const m = line.match(/^(A\d+) (OK|NO|BAD)\b ?(.*)$/);
         if (m && m[1] === cur.tag) {
           queue.shift();
-          if (m[2] === 'OK') cur.res({ lines: cur.lines });
+          // the tagged line's trailing text carries the response codes —
+          // APPEND's [APPENDUID …] among them, which is the only handle on
+          // the message that was just written
+          if (m[2] === 'OK') cur.res({ lines: cur.lines, text: m[3] || '' });
           else cur.rej(new Error(`${cur.tag} ${m[2]}: ${m[3]}`));
         } else {
           cur.lines.push(line);
@@ -332,6 +345,34 @@ function imapFetchReplyHeaders({ user, pass, gmailMessageId }) {
     const references = (text.match(/^References:\s*([\s\S]*?)(?=\n\S|\n\n|$)/mi) || [])[1];
     if (!messageId) return null;
     return { messageId, references: (references || '').replace(/\s+/g, ' ').trim() };
+  });
+}
+
+// Put the message in Gmail's Drafts as a real draft, rather than sending it.
+// The \Draft flag is what makes Gmail file it as one; the In-Reply-To and
+// References headers in the message are what put it on the existing thread, so
+// the user opens the conversation and finds the reply already waiting in it.
+//
+// APPEND takes the message as a literal, counted in *bytes* — a body with any
+// non-ASCII in it (a rupee sign, a curly quote) is longer than its length in
+// characters, and getting that wrong desynchronises the whole session.
+//
+// Setting In-Reply-To does not *make* Gmail thread a message: it also wants the
+// subject to match the conversation, so a draft with a fresh subject opens a
+// fresh thread however correct its headers are. Rather than infer from the
+// headers we sent, read back the thread Gmail actually filed it under and let
+// the caller say something true about where it went. Returns `threadId` as the
+// hex id the cards use, or null if Gmail didn't tell us.
+function imapAppendDraft({ user, pass, message }) {
+  return imapSession({ user, pass }, async (send) => {
+    const bytes = Buffer.byteLength(message, 'utf8');
+    const r = await send(`APPEND "[Gmail]/Drafts" (\\Draft) {${bytes}}`, message);
+    const uid = (r.text.match(/\[APPENDUID \d+ (\d+)\]/i) || [])[1];
+    if (!uid) return { bytes, threadId: null };
+    await send('SELECT "[Gmail]/Drafts"');
+    const f = await send(`UID FETCH ${uid} (X-GM-THRID)`);
+    const thrid = (f.lines.join('\n').match(/X-GM-THRID (\d+)/) || [])[1];
+    return { bytes, threadId: thrid ? BigInt(thrid).toString(16) : null };
   });
 }
 
@@ -1483,6 +1524,50 @@ const server = http.createServer(async (req, res) => {
         });
         card.status = 'sent';
         touch(card, 'user:ui', 'sent', `to ${card.draft.to.join(', ')}${hdrs ? ' (threaded)' : ' (new thread — no Message-ID found)'}`);
+      } else if (action === 'gmail_draft') {
+        // The Send button without the sending: same bytes, same threading, left
+        // in Gmail for the user to read, edit and send there. Nothing leaves the
+        // machine, so this stays a safe way to see what a card would have sent.
+        if (!card.draft) return json(res, 400, { error: 'card has no draft' });
+        if (!card.draft.to?.length) {
+          return json(res, 400, { error: 'no recipient — say "card N: send it to <address>" in chat' });
+        }
+        const env = loadEnv();
+        if (!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD) {
+          return json(res, 400, { error: 'IMAP not configured — fill .env (see .env.example)' });
+        }
+        const pass = env.GMAIL_APP_PASSWORD.replace(/\s+/g, '');
+        let hdrs = null;
+        if (card.draft.lastMessageId) {
+          hdrs = await imapFetchReplyHeaders({
+            user: env.GMAIL_USER, pass, gmailMessageId: card.draft.lastMessageId,
+          }).catch((e) => {
+            appendLog({ actor: 'server', event: 'threading lookup failed', cardId: card.id, detail: String(e.message || e) });
+            return null;
+          });
+        }
+        const appended = await imapAppendDraft({
+          user: env.GMAIL_USER,
+          pass,
+          message: buildMime({
+            user: env.GMAIL_USER,
+            fromName: env.GMAIL_FROM_NAME,
+            to: card.draft.to,
+            cc: card.draft.cc || [],
+            subject: card.draft.subject,
+            body: card.draft.body,
+            inReplyTo: hdrs?.messageId,
+            references: hdrs?.references,
+          }),
+        });
+        // where it landed, not where it was aimed
+        const onThread = Boolean(card.threadId && appended.threadId === card.threadId);
+        const where = onThread ? 'on the thread'
+          : !hdrs ? 'new thread — no Message-ID found to reply to'
+          : appended.threadId ? 'new thread — Gmail did not thread it, the subject differs from the conversation'
+          : 'thread unknown — Gmail did not report where it filed it';
+        card.status = 'done';
+        touch(card, 'user:ui', 'drafted in gmail', `to ${card.draft.to.join(', ')} (${where}) — send it from Gmail`);
       } else if (action === 'done') {
         card.status = 'done';
         touch(card, 'user:ui', 'marked done');
