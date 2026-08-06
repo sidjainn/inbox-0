@@ -154,9 +154,14 @@ function smtpScript(script) {
   });
 }
 
-function smtpSend({ user, pass, fromName, to, cc = [], subject, body, inReplyTo, references }) {
-  const rcpts = [...to, ...cc];
-  const msg = [
+// The wire format of the message, shared by the Send button (SMTP) and the
+// "draft in gmail" button (IMAP APPEND). One builder on purpose: the draft the
+// user opens in Gmail has to be the same bytes Send would have transmitted,
+// otherwise reading the draft teaches them the wrong thing about the button.
+// SMTP's dot-stuffing is *not* applied here — that belongs to the transport,
+// and an IMAP literal must carry the message unescaped.
+function buildMime({ user, fromName, to, cc = [], subject, body, inReplyTo, references }) {
+  return [
     `From: ${formatFrom(user, fromName)}`,
     `To: ${to.join(', ')}`,
     cc.length ? `Cc: ${cc.join(', ')}` : null,
@@ -174,7 +179,12 @@ function smtpSend({ user, pass, fromName, to, cc = [], subject, body, inReplyTo,
   ]
     .filter((l) => l !== null)
     .join('\r\n')
-    .replace(/\r?\n/g, '\r\n')
+    .replace(/\r?\n/g, '\r\n');
+}
+
+function smtpSend({ user, pass, fromName, to, cc = [], subject, body, inReplyTo, references }) {
+  const rcpts = [...to, ...cc];
+  const msg = buildMime({ user, fromName, to, cc, subject, body, inReplyTo, references })
     .replace(/^\./gm, '..');
 
   return smtpScript([
