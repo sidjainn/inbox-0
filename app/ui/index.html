@@ -164,7 +164,7 @@
   .card-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
   /* the status stamp is absolute in the top-right corner; every non-pending card
      has one, so keep the right-aligned timestamp out of its lane (widest is
-     "archived"). archive_queued is stamped too but isn't in the cleared set. */
+     "archived"). archive_queued is stamped too but isn't in the cleared set.
      Scoped to cards that carry a status at all — a workflow card has none, and
      was reserving a stamp lane for a stamp that never comes. */
   .card[data-status]:not([data-status="pending"]) .card-top{padding-right:100px}
@@ -342,6 +342,8 @@
   /* the aside under a control: what it costs, what it needs, what it won't do */
   .note{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint);margin-top:11px;line-height:1.6}
   .note code{color:var(--ink)}
+  /* sits under the button row, tighter to it than a standalone .note would be */
+  .draftnote{margin-top:9px}
   .step input[type="time"]{font-family:var(--mono);font-size:var(--t-small);color:var(--ink);background:var(--card);
     border:1px solid var(--line);border-radius:8px;padding:8px 11px}
   .step input[type="time"]:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
@@ -505,7 +507,7 @@
 
 <div id="compose">
   <input type="text" id="compose-input"
-    placeholder='new email — "ask aditya for the pilot numbers by friday"'>
+    placeholder='new email — "ask aditya to share the new product plan by friday"'>
   <button id="compose-btn">compose</button>
 </div>
 <div id="compose-err"></div>
@@ -515,10 +517,7 @@
 <main id="main"></main>
 
 <footer>
-  Talk to cards in chat &nbsp;·&nbsp; <code>"card 3: shorter, mention I'm out Friday"</code> — tweak a draft<br>
-  <code>"apply archives"</code> — Claude archives every queued thread in Gmail &nbsp;·&nbsp;
-  <code>"approve card N"</code> — Gmail draft fallback when Send is off<br>
-  <code>"sweep again"</code> — re-run triage for new mail &nbsp;·&nbsp; every step lands in <code>state/log.jsonl</code>
+  Talk to cards in chat &nbsp;·&nbsp; <code>"card 3: shorter, mention I'm out Friday"</code> <br>
 </footer>
 
 <script>
@@ -562,12 +561,12 @@ function whenLabel(iso) {
   if (!iso) return '';
   const secs = (Date.now() - new Date(iso).getTime()) / 1000;
   return secs < 86400 ? ago(iso)
-    : new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+    : new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
 }
 // the exact moment, for the hover tooltip
 function whenTitle(iso) {
   return iso ? new Date(iso).toLocaleString('en-IN',
-    { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }) : '';
+    { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }) : '';
 }
 
 function renderSynced() {
@@ -576,7 +575,7 @@ function renderSynced() {
     ? '<span class="send-ok">send enabled</span>'
     : '<span class="send-off" title="create a gmail app password and fill .env (see .env.example) — or say &quot;approve card N&quot; in chat for a gmail draft">send disabled</span>';
   if (!lastSweepAt) { el.innerHTML = `no sweep yet — hit sync now · ${send}`; return; }
-  const abs = new Date(lastSweepAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+  const abs = new Date(lastSweepAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
   el.innerHTML = `last synced ${esc(abs)} · looks back 7 days · ${send}`;
 }
 
@@ -715,7 +714,6 @@ function connectionsStep() {
   const cliDot = cli.ok === false || cli.auth === 'signed-out' || cli.auth === 'error' ? 'no'
     : cli.ok && cli.auth === 'ok' ? 'yes' : 'wait';
   return stepHtml(1, 'connections', signedOut ? 'todo' : state, `
-    <div class="why">The sweep reads your mail and your calendar through <b>Claude's own connectors</b> — you approve those once inside Claude, and this app never sees a Google credential. The check below makes one real call to each, because a connector that lists as enabled can still refuse the call.</div>
     <div class="checks">
       <div class="check" data-ok="${cliDot}">
         <span class="dot"></span><span class="what">claude CLI</span>
@@ -729,9 +727,9 @@ function connectionsStep() {
     ${signedOut ? `
     <div class="why"><b>The CLI is signed out.</b> Being signed into the Claude app doesn't sign in the command-line Claude, and it's the command line this app shells out to — so the check below, the voice pass, the routine, Sync now and the ai-tweak box on every card are all dark until it is. Nothing else here is wrong.</div>
     <ol class="guide">
-      <li>Open a terminal and run <code>${esc(cli.path)}</code> — the full path, since <code>~/.local/bin</code> often isn't on your shell's PATH.</li>
+      <li>Open a terminal and run <code>${esc(cli.path)}</code></li>
       <li>Type <code>/login</code> and follow it through the browser.</li>
-      <li>Come back and run the check. No need to restart the server.</li>
+      <li>Come back and run the check.</li>
     </ol>` : ''}
     ${missing && !signedOut ? `<ol class="guide">
       <li>Open Claude → <b>Settings → Connectors</b>.</li>
@@ -753,9 +751,8 @@ function contextStep() {
   const state = job?.running ? 'busy' : (c.ok ? 'ok' : 'todo');
   const written = files.filter(f => f.ok).length;
   return stepHtml(2, 'your voice and context', state, `
-    <div class="why">Three plain markdown files are the whole difference between a generic draft and one that reads like you wrote it. <code>voice/voice.md</code> is <b>how you write</b> — greeting, sign-off, length, how you nudge someone who's gone quiet, which hours you keep clear. <code>context/people.md</code> is <b>who you're writing to</b>, and the register each of them gets. <code>context/me.md</code> is <b>what you're actually working on</b>, so a draft can be specific instead of hedging.</div>
-    <div class="why">The sweep loads all three before it drafts anything, and re-reads them every run — so editing a line changes the next draft, with no restart and no code. Without them a sweep still works, it just writes carefully around everything it doesn't know.</div>
-    <div class="why">Claude writes the first pass of all three from 25–40 of your own sent emails, recording the <b>patterns, not the content</b>. Then they're yours — and <code>me.md</code> is the one worth reading closely, because email shows less about what you're building than you'd think.</div>
+    <div class="why"><code>voice/voice.md</code> is <b>how you write</b> — greeting, sign-off, length, how you nudge someone who's gone quiet, which hours you keep clear. <code>context/people.md</code> is <b>who you're writing to</b>, and your context with each of them gets. <code>context/me.md</code> is <b>what you're actually working on</b>, so a draft can be specific instead of vague.</div>
+    <div class="why">AI writes the first pass of all 3 from 25–40 of your own sent emails, recording the <b>patterns, not the content</b>.</div>
     <div class="checks">
       ${files.map(f => `
       <div class="check" data-ok="${f.ok ? 'yes' : 'no'}">
@@ -774,7 +771,7 @@ function contextStep() {
     ${job?.error ? `<div class="err">✕ ${esc(job.error)}</div>` : ''}
     ${!c.ok && job && !job.running && !job.error && job.said
       ? `<div class="note">it ran but didn't write them — claude said: <i>${esc(job.said)}</i></div>` : ''}
-    <div class="note">These are also where your preferences live. Say <i>stop showing me the daily briefs from my own system</i> or <i>always card anything from my accountant</i> in chat, and Claude writes it into one of these three — never into the app or the skill, which are the same for everyone. The next sweep reads it. The sweep appends what it learns here too: a new correspondent, a changed relationship, a phrasing you keep correcting.</div>`);
+    <div class="note">These are also where your preferences live. Say <i>stop showing me the emails from my xyz</i> or <i>always show anything from my accountant</i> in chat</div>`);
 }
 
 function sendingStep() {
@@ -789,7 +786,7 @@ function sendingStep() {
   const line = (value) => (credBusy ? 'checking…' : (value || 'not checked yet'));
   const dot = (value) => (credBusy ? 'wait' : (value === 'ok' ? 'yes' : 'no'));
   return stepHtml(3, 'sending & archiving', state, `
-    <div class="why">Claude's Gmail connector <b>cannot send mail</b> — that's deliberate, and it's why nothing leaves without your click. The app sends instead: one Gmail app password powers the <b>Send</b> button (SMTP) and <b>Archive</b> (IMAP). Only you can create that password; paste it below and the app stores it in <code>.env</code> and checks it against Gmail on the spot.</div>
+    <div class="why">AI's Gmail connector <b>cannot send mail</b> - and it's why nothing gets sent until you explicitly click. The app sends instead: using your Gmail app password - the <b>Send</b> button (SMTP) and <b>Archive</b> (IMAP). Only you can create that password; paste it below and the app stores it in <code>.env</code> and checks it against Gmail on the spot.</div>
     ${form ? `
     <ol class="guide">
       <li>Google Account → <b>Security</b> → 2-Step Verification → <b>App passwords</b>. Create one called <code>inbox-sweep</code> and copy the 16 characters.</li>
@@ -822,8 +819,8 @@ function sendingStep() {
       ${s.checkedAt && !form && !credBusy ? `<span class="note">checked ${esc(whenAgo(s.checkedAt))}</span>` : ''}
     </div>
     <div class="err" id="cred-err">${esc(credErr)}</div>
-    <div class="note">It's written to <code>.env</code> in this folder and read straight from there on the next send — nothing to restart. Claude never reads that file; only the server does, to talk to Gmail.</div>
-    <div class="note">Skippable. Without it Send is disabled and Archive queues instead — say <i>approve card N</i> or <i>apply archives</i> in chat and Claude does it through Gmail.</div>`);
+    <div class="note">It's written to <code>.env</code> in this folder and read straight from there on the next send - nothing to restart.</div>
+    <div class="note">Skippable. Without it Send is disabled and Archive doesn't reflect in gmail.</div>`);
 }
 
 function routineStep() {
@@ -835,13 +832,12 @@ function routineStep() {
   const at = new Date(`2000-01-01T${s.time || '09:00'}`).toLocaleTimeString('en-IN',
     { hour: 'numeric', minute: '2-digit', hour12: true });
   return stepHtml(4, 'the daily routine', state, `
-    <div class="why">A <b>routine in Claude</b>, pointed at this project's <code>inbox-sweep</code> skill: every morning it runs the same sweep <b>Sync now</b> runs — fetch the last 7 days, clear anything you handled in Gmail, triage what's left, draft the replies — so the cards are waiting before you open the page. It's Claude's own schedule, not this app's, so it doesn't depend on this page being open.</div>
+    <div class="why">Set it up to run every morning automatically.</div>
     ${s.enabled ? `<div class="checks">
       <div class="check" data-ok="yes"><span class="dot"></span><span class="what">${esc(s.name)}</span>
         <span class="said">confirmed — it swept on its own ${esc(whenAgo(s.confirmedAt))}</span></div>
     </div>
     <div class="note">Nothing more to do — this is the routine reporting its own run, not a setting. Change the time in Claude → Code → Routines if you want it earlier.</div>` : `
-    <div class="why">The app writes the routine; <b>Claude in the chat creates it</b>. That's the only route that produces a <i>local</i> routine — the buttons here shell out to a headless run whose scheduler dies with the run, and the <b>Routines</b> tab's own box only makes <b>Cloud</b> routines, which run on Anthropic's servers and have never seen this folder, your mail or this skill.</div>
     <div class="actions">
       <input type="time" id="setup-time" value="${esc(s.time || '09:00')}" aria-label="time of the daily sweep">
       <button data-setup-time>use this time</button>
@@ -849,23 +845,19 @@ function routineStep() {
     </div>
     <pre class="paste" id="routine-text">${esc(s.prompt || '')}</pre>
     <ol class="guide">
-      <li><b>Paste it into an ordinary Claude chat</b> — not into the box on the Routines tab. That box makes Cloud routines only; the chat makes a local one, on this machine.</li>
-      <li>In <b>Code → Routines</b>, open the new routine and set its permissions to <b>Auto</b>. New routines default to <b>Manual</b>, which means the ${esc(at)} run stops at its first tool call and waits for you to approve it — which is not a routine.</li>
-      <li>While you're there, run it once by hand. That gets the Gmail and Calendar approvals out of the way with you watching, instead of at ${esc(at)} with nobody there.</li>
-      <li>That's it. This step turns green by itself the first morning the routine actually sweeps — it doesn't take your word for it.</li>
+      <li><b>Paste it into the chat on the side.</b></li>
+      <li>In <b>Code → Routines</b>, open the new routine and set its permissions to <b>Auto</b>. New routines default to <b>Manual</b>, which will keep asking you for permissions all the time to read your mail and calendar.</li>
     </ol>
-    <div class="note">The routine text carries the same instruction, so a run that lands in the wrong environment stops and says which machine it belongs on rather than half-running. A local routine fires while the Claude app is running — if it's closed at ${esc(at)}, the run happens at next launch.</div>
     <div class="actions">
       <button ${s.added ? '' : 'class="primary"'} data-setup-schedule>${s.added ? 'added — waiting for its first run' : "I've added it"}</button>
       ${s.added ? '<button data-setup-schedule-off>never mind</button>' : ''}
-    </div>
-    <div class="note">Optional — Sync now sweeps by hand any time.</div>`}`);
+    </div>`}`);
 }
 
 function workflowsStep() {
   const n = setup.workflows?.count || 0;
   return stepHtml(5, 'workflows', n ? 'ok' : 'opt', `
-    <div class="why"><b>Workflows are the follow-ups.</b> A sweep only sees what arrived; a workflow watches what <i>you</i> sent and raises a card when a thread goes quiet — "chase a cold outreach after 3 days of silence, at most twice, and make every nudge carry something new".</div>
+    <div class="why"><b>Workflows are the follow-ups.</b> A sweep only sees what arrived; a workflow watches what <i>you</i> sent and raises a card when a thread goes quiet - "chase a cold outreach after 3 days of silence, at most twice, and make every nudge carry something new".</div>
     <div class="why">Nothing to do here now: the sweep works without any. When you want one, the <b>Workflows</b> tab has four working templates, and can write one from a sentence.</div>
     <div class="actions">
       <button data-tab="workflows">open workflows</button>
@@ -877,10 +869,10 @@ function setupHtml() {
   if (!setup) return '<div class="empty">loading…</div>';
   return `
   <div class="intro">
-    <h2>An inbox that arrives already read.</h2>
-    <p>Every morning Claude reads the last seven days of your Gmail, throws out the newsletters, and writes <b>one card per thread that actually needs you</b> — what it's about, what to do about it, and, where a reply is warranted, a draft already written in your voice. You skim the cards, fix a draft by typing a sentence at it, and click Send.</p>
-    <p><b>Claude never sends anything.</b> Every irreversible action — sending, archiving, RSVPing — is your click. Every card, draft and revision is a plain file in this folder; nothing is hidden in a database.</p>
-    <p>Five steps. Claude does the ones it can — you only have to grant what it can't grant itself.</p>
+    <h2>A proactive inbox - ready drafts, workflows for follow-ups!</h2>
+    <p>Every morning AI reads the last 7 days of your Gmail, and writes <b>one card per thread that actually needs you</b> - what it's about, what to do about it, and, where a reply is warranted, a draft already written in your voice. You skim the cards, fix a draft by typing a sentence at it, and click Send.</p>
+    <p><b>The AI never sends anything.</b></p>
+    <p>5 steps to onboarding.</p>
   </div>
   ${setupErr ? `<div class="err">✕ ${esc(setupErr)}</div>` : ''}
   ${connectionsStep()}
@@ -1372,6 +1364,19 @@ function attachIcon(mime) {
   return '📎';
 }
 
+// Is there a copy of this draft sitting in Gmail Drafts, and is it still the
+// text on screen? A "draft in gmail" press leaves the card up, so the card is
+// what has to remember — and a rewrite *after* that press leaves Gmail holding
+// the older wording, which is worth saying rather than letting them send it.
+const DRAFT_EDIT_EVENTS = ['draft rewritten', 'draft edited inline', 'draft restored', 'draft corrected'];
+function gmailDraftState(c) {
+  const h = c.history || [];
+  const i = h.map((e) => e.event).lastIndexOf('drafted in gmail');
+  if (i < 0) return null;
+  const stale = h.slice(i + 1).some((e) => DRAFT_EDIT_EVENTS.includes(e.event));
+  return { ts: h[i].ts, stale };
+}
+
 function cardHtml(c, smtpReady) {
   const cleared = ['sent', 'done', 'skipped', 'archived'].includes(c.status);
   const stamp = c.status !== 'pending'
@@ -1427,6 +1432,7 @@ function cardHtml(c, smtpReady) {
   }
 
   let actions = '';
+  let note = '';
   if (c.status === 'pending') {
     const btns = [];
     if (c.draft) {
@@ -1434,6 +1440,20 @@ function cardHtml(c, smtpReady) {
       const off = !smtpReady ? 'disabled title="fill .env to enable Send"'
         : noTo ? 'disabled title="no recipient resolved — name them or give an address in chat"' : '';
       btns.push(`<button class="primary" data-act="send" data-card="${c.id}" ${off}>${isCompose ? 'send email' : 'send reply'}</button>`);
+      // Same draft, same threading, nothing sent — it lands in Gmail's Drafts on
+      // the thread for you to read and send there. Same app password as Send, so
+      // it's live under exactly the same condition. The card stays on the list
+      // afterwards, so say when one already exists: pressing this twice makes
+      // two drafts, and the button alone gives no hint that it worked once.
+      const drafted = gmailDraftState(c);
+      btns.push(`<button data-act="gmail_draft" data-card="${c.id}" ${off || 'title="put this in Gmail Drafts on the thread — nothing is sent"'}>${drafted ? 'draft again in gmail' : 'draft in gmail'}</button>`);
+      // below the row, not in it — a span among the buttons splits them across
+      // lines and reads as though it belonged to the one before it
+      if (drafted) {
+        note = `<div class="note draftnote">${drafted.stale
+          ? 'edited since — the copy in Gmail Drafts is the older text'
+          : `in Gmail Drafts ${esc(whenAgo(drafted.ts))}, unsent — still here until you send it`}</div>`;
+      }
     }
     if (c.kind === 'bulk') {
       btns.push(`<button data-act="archive" data-card="${c.id}">archive all ${c.threads.length}</button>`);
@@ -1444,7 +1464,7 @@ function cardHtml(c, smtpReady) {
       btns.push(`<button data-act="done" data-card="${c.id}">done</button>`);
     }
     btns.push(`<button data-act="skip" data-card="${c.id}">skip</button>`);
-    actions = `<div class="actions">${btns.join('')}</div><div class="err" data-err="${c.id}"></div>`;
+    actions = `<div class="actions">${btns.join('')}</div>${note}<div class="err" data-err="${c.id}"></div>`;
   } else if (c.status === 'archive_queued' || c.status === 'archived') {
     actions = `<div class="actions"><button data-act="undo_archive" data-card="${c.id}">undo archive</button></div><div class="err" data-err="${c.id}"></div>`;
   } else {
@@ -1508,8 +1528,14 @@ function render(state) {
     setTimeout(() => $('#main').classList.remove('stagger'), 900); }
 }
 
+// what a button says while it works, and what it goes back to if it fails —
+// the default restore ("undo_archive" → "undo archive") is wrong for any label
+// that isn't just its action name with the underscore taken out
+const ACT_BUSY = { send: 'sending…', gmail_draft: 'drafting…' };
+const ACT_LABEL = { gmail_draft: 'draft in gmail' };
+
 async function act(id, action, btn) {
-  if (btn) { btn.disabled = true; btn.classList.add('working'); btn.textContent = action === 'send' ? 'sending…' : '…'; }
+  if (btn) { btn.disabled = true; btn.classList.add('working'); btn.textContent = ACT_BUSY[action] || '…'; }
   const r = await fetch(`/api/card/${id}/action`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }),
   });
@@ -1517,7 +1543,7 @@ async function act(id, action, btn) {
   if (!r.ok) {
     const err = document.querySelector(`[data-err="${id}"]`);
     if (err) err.textContent = '✕ ' + (out.error || r.statusText);
-    if (btn) { btn.disabled = false; btn.classList.remove('working'); btn.textContent = action.replace('_', ' '); }
+    if (btn) { btn.disabled = false; btn.classList.remove('working'); btn.textContent = ACT_LABEL[action] || action.replace('_', ' '); }
     return;
   }
   poll(true); // explicit click — force repaint past the focus guard (drops the spinner with the old DOM)
