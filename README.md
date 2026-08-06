@@ -72,7 +72,7 @@ Without `.env` nothing breaks, it just degrades gracefully: Send is disabled (sa
 
 ## Daily use
 
-Cards appear **newest first**, split across tabs — **To do · Sent · Archived · Done · Skipped** — each with a live count. "To do" is your working set; cleared cards move to their own tab so the list never piles up.
+Cards appear **newest first**, split across three tabs — **To do · Sent · Cleared** — each with a live count. "To do" is your working set. **Sent** is what actually left your outbox, whether from the Send button or from you replying in Gmail. **Cleared** is everything else you've dealt with — archived, done, skipped — each card stamped with which it was, and sorted by when you cleared it rather than by the age of the mail. Nothing is lost in the merge: any cleared card can still be reopened, and an archived one un-archived, from the card itself.
 
 **The four buttons on every card:**
 
@@ -115,8 +115,8 @@ Hit **compose** and you get a card like any other — summary, proposed action, 
 3. **Dedup** — threads already carded are skipped, unless a new message arrived (then the card reopens with a refreshed summary).
 4. **Sync-out** — every still-pending card is re-checked against live Gmail, so anything you handled *directly in Gmail* clears itself:
    - replied there → **Sent**
-   - archived there → **Archived**
-   - deleted/trashed → **Skipped**
+   - archived there → **Cleared**, stamped `archived`
+   - deleted/trashed → **Cleared**, stamped `skipped`
 5. **Triage** — newsletters, promos, marketing and digests are **excluded entirely** (never carded, just counted). Everything else becomes either an individual card (needs a decision, reply, RSVP, or task) or a bulk bucket card (`events_past`, `briefs_self`, `finance_notices`).
 6. **Draft** — replies follow `voice/voice.md`. Anything Claude can't know is left as a `[bracketed placeholder]` — it never invents specifics.
 7. **Meeting-aware drafting** — if an email asks for a time, Claude checks your calendar and offers 2–3 genuinely free **afternoon** slots (14:00–18:00 IST). Mornings are protected focus time and are never offered.
