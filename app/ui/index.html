@@ -1523,7 +1523,14 @@ function render(state) {
   if (activeTab === 'workflows') { renderWorkflows(); return; }
 
   const tab = TABS.find(t => t.key === activeTab);
-  const list = cards.filter(tab.match).sort((a, b) => new Date(b.date) - new Date(a.date)); // newest first
+  // Newest first — but "newest" on a cleared card means when you dealt with it,
+  // not when the mail arrived. Sorting a three-month-old thread you archived a
+  // minute ago by its mail date buries it halfway down the list. The server
+  // deletes clearedAt whenever a card leaves a cleared state, so pending cards
+  // (and queued archives, which never get the stamp) fall back to the mail date
+  // and To do sorts exactly as it did before.
+  const when = c => c.clearedAt || c.date;
+  const list = cards.filter(tab.match).sort((a, b) => new Date(when(b)) - new Date(when(a)));
   let html;
   if (!cards.length) html = '<div class="empty">no cards yet — say "run a sweep" in chat</div>';
   else if (!list.length) html = `<div class="empty">nothing in ${tab.label.toLowerCase()}</div>`;
