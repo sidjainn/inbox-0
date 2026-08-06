@@ -23,11 +23,15 @@ in your name to someone else. (`people.md` and `voice.md` Claude does maintain i
 - Side builds: <things you've made that are worth mentioning>.
 
 ## What you're building now
+Anything here that's true *right now* rather than in general takes a `(as of YYYY-MM-DD)` —
+stage especially. Claude never deletes a line for being old, but it will flag a dated one it
+hasn't seen confirmed in a while, so you can correct it instead of finding it in a draft.
+
 - **<Product>** — <one sentence: what it does, for whom>.
 - Tagline / one-liner you actually use: **"<tagline>"**
 - Target customer: <who>.
 - The thesis you pitch: *"<the sentence you repeat when explaining why this matters>"*
-- Stage: <pilot / launched / raising>, and what you want from a conversation.
+- Stage: <pilot / launched / raising> (as of <YYYY-MM-DD>), and what you want from a conversation.
 - Co-founder / team: <names and one-line each>.
 
 ## Job search or business development (if relevant)

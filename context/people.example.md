@@ -14,6 +14,10 @@ would be a second copy that nothing verifies, stale within the week, and a draft
 chasing something you already have. Say who someone *is* and how you write to them; the app
 tracks what's in flight.
 
+A job title or a company can move without anyone announcing it, so put `(as of YYYY-MM-DD)`
+after one. Claude re-dates it when a thread shows it changed, and flags a date it hasn't seen
+confirmed in a long time rather than deleting anything.
+
 Suggested register scale — adapt to how you actually write:
 **warm** (first name, lowercase greeting, emoji ok) · **plain** (Hi <Name>, straightforward) ·
 **firm** (short, states impact, names people) · **formal** (Dear <Name>, full sentences).
@@ -25,7 +29,7 @@ Suggested register scale — adapt to how you actually write:
   <How they write, how you write back — the habits, not this week's state.>
 
 ## <Group — e.g. investors / customers>
-- **<Name>** `<email>` — <role, company, why they matter>. **Register: <…>.**
+- **<Name>** `<email>` — <role, company> (as of <YYYY-MM-DD>), <why they matter>. **Register: <…>.**
   <What the relationship is for, and what you're generally trying to get out of it.>
 
 ## <Group — e.g. outreach & network>

@@ -48,6 +48,11 @@ Three files supply everything a good draft needs. Load all three at the start of
 
 `me.md` is the user's own account of themselves, and a sweep only ever sees them through their outbox. Inferring from a handful of emails that a position has moved, and writing that into the file they wrote by hand, is how a later draft ends up asserting something they never decided. So when a sweep turns up something that belongs in `me.md` — a project that shipped, a standing position that has changed, a preference stated in passing — raise a `category: "task"` card carrying the **exact line you would add and the heading it goes under**, log it (`event: "context change proposed"`), and stop there. The user applies it or clears the card.
 
+**Date anything whose truth is tied to a moment.** Most of what's left in these files is durable, but not all of it — a role, a company, a stage ("raising", "in pilot"), what someone is working on now. Write those with a trailing `(as of YYYY-MM-DD)` and re-date the line whenever you amend it. The date is what makes staleness *visible*; without it every line looks equally current and there's no way to tell a fact from a fossil.
+
+- **Contradicted by what you just read** → in `people.md`, amend the line and re-date it; in `me.md`, propose it. Evidence is what moves a line, in either file.
+- **Old, with no evidence either way** → leave it exactly as it is and say so: list it in `sweep.json` under `contextStale` (file, the line, its date) and mention it in the closing report. **Age is never a reason to delete a fact** — the same rule 4c holds for cards, and for the same reason. A standing position stated two years ago is usually still the position; deleting it because the calendar moved silently strips context from every later draft and nobody finds out until one reads wrong.
+
 **Snapshot before you write.** The first time a run edits a context file, copy it as-is to `context/.history/<name>.<ISO timestamp>.md` first. Then append the `log.jsonl` line (`event: "context updated"`) naming the file, the snapshot, and **the text you added, verbatim**. Between the two, every automatic edit is both visible and reversible: the user can see what a sweep added without diffing anything, and undo it by copying the snapshot back. An edit nobody can see or take back is not worth the freshness it buys — and it is the thing that makes writing these files unsupervised defensible at all. `context/` is gitignored, so the snapshots stay local; `app/prune.mjs` ages them out on the same window as cleared cards.
 
 Keep every entry short; these are working notes, not dossiers. Never write credentials, account numbers, PAN/passwords, or API tokens into any of them.
@@ -110,7 +115,7 @@ Keep every entry short; these are working notes, not dossiers. Never write crede
 
 9. **Write state.**
    - One file per card: `state/cards/card-NN.json` (zero-padded id).
-   - Overwrite `state/sweep.json` with `{sweepId, startedAt, windowDays:7, windowFrom, threadsSeen, newCards, newslettersSkipped, dedupSkipped, threadsExcluded, cards}`. Add `"trigger": "routine"` **only** when the run was started by the daily routine (its prompt asks for it) — that field is how the setup screen confirms the routine is really firing, so never set it on a manual or chat-started sweep. Use a fresh `sweepId` (e.g. today's date, add a suffix for a second run same day).
+   - Overwrite `state/sweep.json` with `{sweepId, startedAt, windowDays:7, windowFrom, threadsSeen, newCards, newslettersSkipped, dedupSkipped, threadsExcluded, contextStale, cards}`. Add `"trigger": "routine"` **only** when the run was started by the daily routine (its prompt asks for it) — that field is how the setup screen confirms the routine is really firing, so never set it on a manual or chat-started sweep. Use a fresh `sweepId` (e.g. today's date, add a suffix for a second run same day).
    - Append one line per action to `state/log.jsonl` (`{ts, actor:"claude", event, ...}`).
 
 9b. **Follow-up workflows.** Beyond the inbox, check what's gone quiet and raise follow-up cards.
