@@ -135,7 +135,7 @@ Keep every entry short; these are working notes, not dossiers. Never write crede
 
 10. **Learn from corrections (distillation — runs in this same daily pass).** The corrections you already collected are the highest-value signal in the system; fold them in rather than discarding them:
     - Read the recent `log.jsonl` entries for `tweak requested` (explicit instructions) and, for cards with `draft.originalBody`, diff `originalBody` → current `body` (what you wrote vs what the user actually kept).
-    - Distil only **repeated, consistent** patterns into a durable rule, appended to `voice/voice.md` (style) or the relevant entry in `context/people.md` (per-person). One line per rule, plainly worded.
+    - Distil only **repeated, consistent** patterns into a durable rule, appended to `voice/voice.md` (style) or the relevant entry in `context/people.md` (per-person). One line per rule, plainly worded. These are context-file writes like any other — **snapshot first**, and if the rule belongs in `me.md`, propose it rather than writing it (see the context engine section).
     - **Ignore noise.** Single one-offs, experiments, and self-contradicting pairs are not signal — e.g. an "add X" followed later by "remove X" on the same card is the user testing the feature, not a preference. Require a pattern to repeat across *different* cards before it becomes a rule.
     - Never let a learned rule override an explicit instruction in the moment.
     - Log each rule you add (`event: "learned rule"`) so the user can see — and delete — what the system inferred.
