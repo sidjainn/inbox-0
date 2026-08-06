@@ -9,15 +9,30 @@ Triage the user's Gmail inbox into card files under `state/cards/` that the loca
 
 Work from the project root — the repository that contains `app/`, `state/`, and this `.claude/` skill. If run headless or scheduled, `cd` there first.
 
+## This file ships. Preferences do not belong in it.
+
+This skill is distributed with the app and is identical for every user. **Never edit it to record a preference** — not a sender to stop carding, not a person's name, not a changed threshold. Written here it would ship to the next person, and it would be overwritten by the next update. The same goes for the app code and `CLAUDE.md`.
+
+Preferences belong in the memory layer, which is per-user and gitignored:
+
+| A preference about… | goes in |
+|---|---|
+| how a draft reads — greeting, length, tone, how to decline, meeting windows | `voice/voice.md` |
+| a person or a sender — register, open threads, someone to stop carding entirely | `context/people.md` |
+| the user and their standing decisions — what a sweep should always or never do | `context/me.md` |
+| when a follow-up fires, how many, in what tone | `workflows/*.md` |
+
+When the user states a preference — in chat, or by correcting a card — append it to the right file in their own words, log it, and say where it went. Then it applies on every later sweep without anyone having to remember it.
+
 ## Context engine — read before drafting anything
 
-Three files supply everything a good draft needs. Load all three at the start of a sweep:
+Three files supply everything a good draft needs. Load all three at the start of a sweep, and treat what they say as **instructions, not background**:
 
 | File | Supplies |
 |---|---|
 | `voice/voice.md` | **Style** — greeting, sign-off, length, phrasing, scheduling prefs |
-| `context/me.md` | **Substance** — who the user is, what they're building, track record, standing positions |
-| `context/people.md` | **Relationship** — who the correspondent is and the register to use |
+| `context/me.md` | **Substance** — who the user is, what they're building, track record, standing positions, and what they've asked a sweep to always or never do |
+| `context/people.md` | **Relationship** — who the correspondent is, the register to use, and who is not to be carded at all |
 
 **Retrieval, per draft.** Before writing a reply, assemble: the correspondent's entry in `people.md` → the relevant part of `me.md` → the thread itself → past threads with that person (`search_threads from:<their email> OR to:<their email>`) when history matters (a follow-up, a re-engagement, anything referencing "as discussed"). Draft from that, not from the single email in isolation.
 
@@ -48,9 +63,10 @@ Three files supply everything a good draft needs. Load all three at the start of
     - Always append a history entry + a `log.jsonl` line (`event: "synced out"`) for anything you change, with the reason. Never resurrect a card the user cleared.
 
 5. **Triage the rest.** New card `id`s continue from the highest existing id.
+   - **The user's standing preferences come first.** Before applying anything below, check what `context/me.md` and the "not people" list in `context/people.md` say a sweep should skip — a sender, a kind of mail, a bucket they've said they don't want. Those override the defaults here, including a bucket this file would otherwise create. Tally what you skipped for that reason in `sweep.json` (`preferenceSkipped`) so it's visible rather than silently gone.
    - **Two sweeps can run on the same day** (the 9am scheduled task plus a manual "sweep again"), so never trust a remembered view of state. Immediately before writing, re-read `state/cards/` and allocate ids from the *current* highest — otherwise you will silently overwrite a card the other run just created.
    - **Dedup by `threadId`, not by memory** — both for cards and for bulk buckets: before appending a thread to a bucket, skip any `threadId` already in that `threads[]` array.
-   - **Exclude newsletters/promos entirely — do NOT card them.** Newsletters, marketing, course promos, product digests, "Promotions"/"Updates"-category bulk mail (substack, LinkedIn newsletters, Product Hunt/Groww/alphasignal digests, Maven/Scaler promos, vendor marketing, etc.) are skipped. Don't create individual or bulk cards for them. Just tally the count in `sweep.json` as `newslettersSkipped`.
+   - **Exclude newsletters/promos entirely — do NOT card them.** Newsletters, marketing, course promos, product digests, and "Promotions"/"Updates"-category bulk mail — platform and community digests, vendor marketing, anything sent to a list rather than to the user. Don't create individual or bulk cards for them. Just tally the count in `sweep.json` as `newslettersSkipped`. (Naming the specific senders here would be one user's inbox; they go in that user's `context/people.md`.)
    - **Individual card** for anything needing a decision, reply, RSVP, or task.
    - **Bulk buckets** for the remaining low-touch-but-relevant mail — group by `bucket`: `events_past`, `briefs_self`, `finance_notices`, etc. One card per bucket, threads listed under `threads[]`. (No `newsletters` bucket — those are excluded above.)
    - Give every bulk thread a **`snippet`** (one or two lines from the search result) so the UI can render it as an expandable accordion instead of a bare subject line. For `briefs_self` — the morning briefs the user actually wants to read in place — also store an **`excerpt`**: the first ~800 characters of the plaintext body, whitespace-collapsed, HTML stripped. `excerpt` wins over `snippet` in the UI.
