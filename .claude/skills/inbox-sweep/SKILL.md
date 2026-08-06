@@ -83,6 +83,8 @@ Three files supply everything a good draft needs. Load all three at the start of
    - **Bulk cards** — the accordion already lists every thread. The summary says what the group *is* and what (if anything) in it matters, not a re-listing of the subjects.
 
 6. **Draft replies** (only where a reply is actually warranted) follow `voice/voice.md` exactly. Put facts you cannot know in `[brackets]` for the user — never invent specifics.
+   - **`draft.lastMessageId` means "the message this reply threads onto", so it belongs there only when the draft is genuinely a reply to that thread.** Set it for a reply to the people already on the thread, and keep the subject as `Re: <their subject>` — Gmail needs the subject to match as well as the headers, and will start a new thread regardless of `In-Reply-To` if it doesn't.
+   - **Set it to `null` when the draft goes to someone who is not on the thread** — escalating to a colleague, taking an ask to a different person, anything with a new subject line. Those headers make the mail claim to be a reply to a conversation the recipient was never in: clients that thread on `References` rather than subject will file it oddly, and the chain carries message ids pointing at a private exchange with someone else. A new conversation is the honest shape, so start one.
 
 7. **Calendar-aware meeting drafts.** If an email proposes a meeting or asks for a time:
    - `list_events` on the primary calendar for the relevant day(s).
