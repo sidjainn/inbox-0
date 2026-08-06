@@ -342,6 +342,8 @@
   /* the aside under a control: what it costs, what it needs, what it won't do */
   .note{font-family:var(--mono);font-size:var(--t-mono);color:var(--ink-faint);margin-top:11px;line-height:1.6}
   .note code{color:var(--ink)}
+  /* sits under the button row, tighter to it than a standalone .note would be */
+  .draftnote{margin-top:9px}
   .step input[type="time"]{font-family:var(--mono);font-size:var(--t-small);color:var(--ink);background:var(--card);
     border:1px solid var(--line);border-radius:8px;padding:8px 11px}
   .step input[type="time"]:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
@@ -1362,6 +1364,19 @@ function attachIcon(mime) {
   return '📎';
 }
 
+// Is there a copy of this draft sitting in Gmail Drafts, and is it still the
+// text on screen? A "draft in gmail" press leaves the card up, so the card is
+// what has to remember — and a rewrite *after* that press leaves Gmail holding
+// the older wording, which is worth saying rather than letting them send it.
+const DRAFT_EDIT_EVENTS = ['draft rewritten', 'draft edited inline', 'draft restored', 'draft corrected'];
+function gmailDraftState(c) {
+  const h = c.history || [];
+  const i = h.map((e) => e.event).lastIndexOf('drafted in gmail');
+  if (i < 0) return null;
+  const stale = h.slice(i + 1).some((e) => DRAFT_EDIT_EVENTS.includes(e.event));
+  return { ts: h[i].ts, stale };
+}
+
 function cardHtml(c, smtpReady) {
   const cleared = ['sent', 'done', 'skipped', 'archived'].includes(c.status);
   const stamp = c.status !== 'pending'
@@ -1417,6 +1432,7 @@ function cardHtml(c, smtpReady) {
   }
 
   let actions = '';
+  let note = '';
   if (c.status === 'pending') {
     const btns = [];
     if (c.draft) {
@@ -1426,8 +1442,18 @@ function cardHtml(c, smtpReady) {
       btns.push(`<button class="primary" data-act="send" data-card="${c.id}" ${off}>${isCompose ? 'send email' : 'send reply'}</button>`);
       // Same draft, same threading, nothing sent — it lands in Gmail's Drafts on
       // the thread for you to read and send there. Same app password as Send, so
-      // it's live under exactly the same condition.
-      btns.push(`<button data-act="gmail_draft" data-card="${c.id}" ${off || 'title="put this in Gmail Drafts on the thread — nothing is sent"'}>draft in gmail</button>`);
+      // it's live under exactly the same condition. The card stays on the list
+      // afterwards, so say when one already exists: pressing this twice makes
+      // two drafts, and the button alone gives no hint that it worked once.
+      const drafted = gmailDraftState(c);
+      btns.push(`<button data-act="gmail_draft" data-card="${c.id}" ${off || 'title="put this in Gmail Drafts on the thread — nothing is sent"'}>${drafted ? 'draft again in gmail' : 'draft in gmail'}</button>`);
+      // below the row, not in it — a span among the buttons splits them across
+      // lines and reads as though it belonged to the one before it
+      if (drafted) {
+        note = `<div class="note draftnote">${drafted.stale
+          ? 'edited since — the copy in Gmail Drafts is the older text'
+          : `in Gmail Drafts ${esc(whenAgo(drafted.ts))}, unsent — still here until you send it`}</div>`;
+      }
     }
     if (c.kind === 'bulk') {
       btns.push(`<button data-act="archive" data-card="${c.id}">archive all ${c.threads.length}</button>`);
@@ -1438,7 +1464,7 @@ function cardHtml(c, smtpReady) {
       btns.push(`<button data-act="done" data-card="${c.id}">done</button>`);
     }
     btns.push(`<button data-act="skip" data-card="${c.id}">skip</button>`);
-    actions = `<div class="actions">${btns.join('')}</div><div class="err" data-err="${c.id}"></div>`;
+    actions = `<div class="actions">${btns.join('')}</div>${note}<div class="err" data-err="${c.id}"></div>`;
   } else if (c.status === 'archive_queued' || c.status === 'archived') {
     actions = `<div class="actions"><button data-act="undo_archive" data-card="${c.id}">undo archive</button></div><div class="err" data-err="${c.id}"></div>`;
   } else {

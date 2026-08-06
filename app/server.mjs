@@ -1566,8 +1566,12 @@ const server = http.createServer(async (req, res) => {
           : !hdrs ? 'new thread — no Message-ID found to reply to'
           : appended.threadId ? 'new thread — Gmail did not thread it, the subject differs from the conversation'
           : 'thread unknown — Gmail did not report where it filed it';
-        card.status = 'done';
-        touch(card, 'user:ui', 'drafted in gmail', `to ${card.draft.to.join(', ')} (${where}) — send it from Gmail`);
+        // Deliberately leaves the card pending. Drafting is not finishing: the
+        // mail is still unsent, and the card is the only thing still saying so.
+        // If they send it from Gmail the next sweep's sync-out sees their reply
+        // on the thread and clears the card itself, which is the same route as
+        // any other reply sent outside the app.
+        touch(card, 'user:ui', 'drafted in gmail', `to ${card.draft.to.join(', ')} (${where}) — unsent, send it from Gmail`);
       } else if (action === 'done') {
         card.status = 'done';
         touch(card, 'user:ui', 'marked done');
