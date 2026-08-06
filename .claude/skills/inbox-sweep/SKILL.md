@@ -46,6 +46,8 @@ Three files supply everything a good draft needs. Load all three at the start of
 
 `me.md` is the user's own account of themselves, and a sweep only ever sees them through their outbox. Inferring from a handful of emails that a position has moved, and writing that into the file they wrote by hand, is how a later draft ends up asserting something they never decided. So when a sweep turns up something that belongs in `me.md` — a project that shipped, a standing position that has changed, a preference stated in passing — raise a `category: "task"` card carrying the **exact line you would add and the heading it goes under**, log it (`event: "context change proposed"`), and stop there. The user applies it or clears the card.
 
+**Snapshot before you write.** The first time a run edits a context file, copy it as-is to `context/.history/<name>.<ISO timestamp>.md` first. Then append the `log.jsonl` line (`event: "context updated"`) naming the file, the snapshot, and **the text you added, verbatim**. Between the two, every automatic edit is both visible and reversible: the user can see what a sweep added without diffing anything, and undo it by copying the snapshot back. An edit nobody can see or take back is not worth the freshness it buys — and it is the thing that makes writing these files unsupervised defensible at all. `context/` is gitignored, so the snapshots stay local; `app/prune.mjs` ages them out on the same window as cleared cards.
+
 Keep every entry short; these are working notes, not dossiers. Never write credentials, account numbers, PAN/passwords, or API tokens into any of them.
 
 ## Tools required
