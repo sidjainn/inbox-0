@@ -40,3 +40,15 @@ it's used to make drafts specific and correct instead of generic.
 - <Things you never commit to over email.>
 - <Defaults you always apply — e.g. "prefer a concrete artifact over adjectives".>
 - <How you say no.>
+
+## Sweep preferences (what you want the daily triage to do, in your words)
+This is where a preference lives once you've said it — *"stop carding the morning briefs from
+my own system"*, *"never bucket events, I'll find those myself"*, *"anything from my accountant
+is always its own card"*. The sweep reads these before it triages and they override its defaults,
+so a rule you state once keeps applying. Sender-specific ones can go here or in `people.md`;
+either is read.
+
+- <e.g. "Don't card X — I read those in place.">
+- <e.g. "Always card anything mentioning <topic>, even if it looks routine.">
+- <e.g. "No bulk buckets; I'd rather see nothing than a list.">
+
