@@ -266,8 +266,13 @@
   /* ---------- card ---------- */
   .card{position:relative;background:var(--card);border:1px solid var(--edge);border-radius:12px;
     padding:22px 24px 20px 26px;margin-bottom:18px;box-shadow:var(--shadow-1);overflow:hidden;
-    transition:box-shadow .25s ease, transform .25s ease, border-color .25s ease}
-  .card:hover{box-shadow:var(--shadow-2);transform:translateY(-2px);border-color:var(--hair)}
+    transition:box-shadow .25s ease, border-color .25s ease}
+  /* Lifted with light, not geometry. This used to also translateY(-2px), and
+     while the two endpoints were whole pixels the 250ms in between was not:
+     the card spent the transition on fractional offsets and every glyph inside
+     it got resampled, which read as the card going briefly out of focus. The
+     deeper shadow says the same thing and leaves the text alone. */
+  .card:hover{box-shadow:var(--shadow-2);border-color:var(--hair)}
   /* status spine */
   .card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent);opacity:.85}
   .card[data-status="sent"]::before{background:var(--ok)}
@@ -392,12 +397,14 @@
   button{font-family:var(--sans);font-size:var(--t-ui);font-weight:500;letter-spacing:0;
     background:var(--card);color:var(--ink);border:1px solid var(--edge);padding:9px 16px;border-radius:8px;
     cursor:pointer;transition:all .16s ease}
-  button:hover{border-color:var(--ink);transform:translateY(-1px);box-shadow:var(--shadow-1)}
-  button:active{transform:translateY(0)}
+  /* same fix as the card, same reason — a label is mostly text, and -1px of
+     travel blurred all of it for the length of the transition */
+  button:hover{border-color:var(--ink);box-shadow:var(--shadow-1)}
+  button:active{box-shadow:none}
   button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
   button.primary:hover{filter:brightness(1.08)}
   button:disabled{opacity:.4;cursor:not-allowed}
-  button:disabled:hover{transform:none;box-shadow:none;border-color:var(--edge)}
+  button:disabled:hover{box-shadow:none;border-color:var(--edge)}
   .err{font-family:var(--sans);font-size:var(--t-tiny);color:var(--accent);margin-top:9px}
 
   /* a working spinner while a button's request is in flight (compose, rewrite, send…) */
@@ -618,7 +625,6 @@
   #main.stagger .card:nth-child(n+6){animation-delay:.22s}
   @media (prefers-reduced-motion: reduce){
     *,*::before,*::after{animation:none!important;transition:none!important}
-    .card:hover{transform:none}
     button.working::before{display:none} /* a frozen ring reads as broken; the "…" text carries the state */
   }
 </style>
