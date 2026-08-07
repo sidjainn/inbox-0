@@ -597,6 +597,7 @@
   .wf-body th{font-family:var(--sans);font-size:var(--t-micro);letter-spacing:var(--track-caps);
     text-transform:uppercase;color:var(--ink-faint);font-weight:400}
   .wf-body code{font-family:var(--mono);font-size:.92em;background:var(--card);padding:1px 5px;border-radius:4px}
+  .wf-body hr{border:0;border-top:1px solid var(--line);margin:16px 0}
   /* The file itself, edited as the file — frontmatter and prose together, since
      the prose is where the judgement lives and no form could hold it. Given a
      gutter and a ruled line so it reads as an editor rather than a markdown
@@ -1206,8 +1207,17 @@ function mdToHtml(md) {
         + `<tbody>${body.map(r => `<tr>${r.map(c => `<td>${mdInline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
       continue;
     }
+    // A horizontal rule. Matched here rather than left to the paragraph branch,
+    // which cannot consume it — see below.
+    if (/^([-*_])\1{2,}\s*$/.test(l)) { out.push('<hr>'); i += 1; continue; }
     const para = [];
     while (i < lines.length && lines[i].trim() && !/^([-*>#|])/.test(lines[i])) { para.push(lines[i]); i += 1; }
+    // Any other line opening with a markdown character that matched none of the
+    // blocks above — "#### h4", "**bold**" alone on a line — reaches this point
+    // with the paragraph guard already false, so the loop consumes nothing and
+    // `i` never moves. That is an infinite loop, not a bad render: it hangs the
+    // whole tab with no console error. Take the line as prose and step over it.
+    if (!para.length) { para.push(lines[i]); i += 1; }
     out.push(`<p>${mdInline(para.join(' '))}</p>`);
   }
   return out.join('');
