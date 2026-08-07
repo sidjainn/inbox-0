@@ -1261,6 +1261,24 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // The three bundled faces. Names are matched against the directory listing
+  // rather than joined from the URL, so a path can't walk out of ui/fonts/.
+  if (req.method === 'GET' && url.pathname.startsWith('/fonts/')) {
+    const dir = path.join(HERE, 'ui', 'fonts');
+    const want = url.pathname.slice('/fonts/'.length);
+    if (fs.existsSync(dir) && fs.readdirSync(dir).includes(want)) {
+      res.writeHead(200, {
+        'Content-Type': 'font/woff2',
+        // fingerprinted by name; the files only change when the fonts do
+        'Cache-Control': 'public, max-age=31536000, immutable',
+      });
+      res.end(fs.readFileSync(path.join(dir, want)));
+    } else {
+      res.writeHead(404).end('not found');
+    }
+    return;
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/state') {
     const env = loadEnv();
     const sweepPath = path.join(STATE, 'sweep.json');
