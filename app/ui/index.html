@@ -4,6 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Inbox Sweep</title>
+<script>
+  // Theme before first paint, which is why this one is inline and up here: the
+  // decision has to be made before the body renders, so it cannot be made by
+  // the script that runs at the end of the body. Anything in storage other than
+  // the two modes is the old three-way switch's "system" — treat it as unset
+  // and re-derive, rather than writing data-theme="system" onto the page.
+  (() => {
+    const saved = localStorage.getItem('sweep-theme');
+    document.documentElement.setAttribute('data-theme',
+      saved === 'light' || saved === 'dark' ? saved
+        : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  })();
+</script>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -1448,11 +1461,9 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-theme-set]');
   if (b) applyTheme(b.dataset.themeSet);
 });
-// anything else in storage is the old three-way switch's "system" — treat it as
-// unset and re-derive, rather than writing data-theme="system" onto the page
-const saved = localStorage.getItem('sweep-theme');
-applyTheme(saved === 'light' || saved === 'dark' ? saved
-  : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+// which mode we are in was decided in <head>; all that is left here is the
+// switch itself, and syncing the two buttons to the choice already made
+applyTheme(document.documentElement.getAttribute('data-theme'));
 </script>
 </body>
 </html>
