@@ -166,10 +166,16 @@
     background:var(--paper); position:relative;
     transition:background .35s ease, color .35s ease;
   }
-  /* paper grain + a warm bloom behind the masthead */
+  /* A warm bloom behind the masthead. Declared once here and reused by the two
+     sticky bars: they are opaque, so they paint over this layer, and a bar
+     filled with flat --paper would cut a hard edge across the gradient exactly
+     where the bloom is strongest. Both are anchored to the viewport — this via
+     position:fixed, the bars via background-attachment:fixed — so the gradient
+     is measured against the same box in both places and meets seamlessly. */
+  :root{ --bloom:radial-gradient(120% 55% at 50% -10%, var(--glow), transparent 70%) }
   body::before{
     content:""; position:fixed; inset:0; pointer-events:none; z-index:0;
-    background-image:radial-gradient(120% 55% at 50% -10%, var(--glow), transparent 70%);
+    background-image:var(--bloom);
   }
   body>*{position:relative;z-index:1}
 
@@ -205,10 +211,17 @@
      the masthead. It's a body child, not a header child — sticky only holds
      while its containing block is on screen, so inside <header> it would come
      unstuck the moment the masthead cleared the top. */
+  /* Opaque, not frosted. Both sticky bars were 88% paper over a 12px backdrop
+     blur, which meant 12% of whatever scrolled behind them came through — the
+     blur softened the text into smudges rather than hiding it. That was always
+     true; the bottom rule under the tab bar was hiding it, by giving the band a
+     hard edge so the see-through read as frosting instead of as bleed. Take the
+     rule away and there is nothing left to excuse it, so the bar has to be a
+     surface. Solid --paper also means the two composited layers the blur forced
+     are gone. */
   .masthead-top{position:sticky;top:0;z-index:30;min-height:var(--bar);
     display:flex;justify-content:space-between;align-items:center;gap:12px;
-    background:color-mix(in srgb, var(--paper) 88%, transparent);
-    backdrop-filter:blur(12px) saturate(1.1)}
+    background-image:var(--bloom);background-attachment:fixed;background-color:var(--paper)}
   .theme{display:flex;gap:2px;padding:3px;border:1px solid var(--edge);border-radius:999px;
     background:color-mix(in srgb, var(--card) 90%, transparent);
     backdrop-filter:blur(10px) saturate(1.1);box-shadow:var(--shadow-1)}
@@ -237,14 +250,14 @@
   #compose-err{font-family:var(--sans);font-size:var(--t-tiny);color:var(--accent);min-height:15px}
 
   /* ---------- tabs ----------
-     No bottom rule either. Being sticky, this bar needs to say where it ends
-     once cards scroll under it — but the blurred, 88%-opaque paper behind it
-     already does that, and does it only while there is something underneath to
-     separate from. The line said it permanently, including at rest against an
-     empty gap, which is where it read as decoration. */
+     No bottom rule: the line stated the bar's edge permanently, including at
+     rest against an empty gap, which is where it read as decoration. The edge
+     that matters is the one you see when a card is actually passing underneath,
+     and an opaque bar draws that by itself — the card simply stops. What it
+     cannot do while translucent is stop the card *showing through*, which is
+     the whole reason this is a solid surface now rather than frosted glass. */
   #tabs{position:sticky;top:var(--bar);z-index:20;display:flex;gap:4px;flex-wrap:wrap;
-    background:color-mix(in srgb, var(--paper) 88%, transparent);
-    backdrop-filter:blur(12px) saturate(1.1);
+    background-image:var(--bloom);background-attachment:fixed;background-color:var(--paper);
     padding:18px 0 10px;margin-bottom:22px}
   /* Set in sentence case, not uppercase mono. A tab is a place in the app, and
      the row of them is the first thing read on the page — TO DO / SENT /
