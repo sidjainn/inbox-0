@@ -528,12 +528,17 @@ let activeTab = 'todo';
 let firstPaintDone = false;
 const openThreads = new Set(); // expanded accordions, preserved across re-renders
 
+// Three, not five. "To do" is the working set; everything else is a record of
+// what already happened, and splitting that record four ways sorted by which
+// button cleared the card — a distinction the card's own stamp already carries,
+// and which nothing downstream reads. Sent keeps its own tab because sending is
+// the one irreversible outward act in the app and "did that actually go out?"
+// is the question people ask twice. Between them the matchers cover every
+// status, including archive_queued: a card that matches no tab is invisible.
 const TABS = [
-  { key: 'todo',     label: 'To do',    match: c => c.status === 'pending' },
-  { key: 'sent',     label: 'Sent',     match: c => c.status === 'sent' },
-  { key: 'archived', label: 'Archived', match: c => c.status === 'archived' || c.status === 'archive_queued' },
-  { key: 'done',     label: 'Done',     match: c => c.status === 'done' },
-  { key: 'skipped',  label: 'Skipped',  match: c => c.status === 'skipped' },
+  { key: 'todo',    label: 'To do',   match: c => c.status === 'pending' },
+  { key: 'sent',    label: 'Sent',    match: c => c.status === 'sent' },
+  { key: 'cleared', label: 'Cleared', match: c => ['done', 'skipped', 'archived', 'archive_queued'].includes(c.status) },
 ];
 
 function esc(s) {
@@ -1518,7 +1523,14 @@ function render(state) {
   if (activeTab === 'workflows') { renderWorkflows(); return; }
 
   const tab = TABS.find(t => t.key === activeTab);
-  const list = cards.filter(tab.match).sort((a, b) => new Date(b.date) - new Date(a.date)); // newest first
+  // Newest first — but "newest" on a cleared card means when you dealt with it,
+  // not when the mail arrived. Sorting a three-month-old thread you archived a
+  // minute ago by its mail date buries it halfway down the list. The server
+  // deletes clearedAt whenever a card leaves a cleared state, so pending cards
+  // (and queued archives, which never get the stamp) fall back to the mail date
+  // and To do sorts exactly as it did before.
+  const when = c => c.clearedAt || c.date;
+  const list = cards.filter(tab.match).sort((a, b) => new Date(when(b)) - new Date(when(a)));
   let html;
   if (!cards.length) html = '<div class="empty">no cards yet — say "run a sweep" in chat</div>';
   else if (!list.length) html = `<div class="empty">nothing in ${tab.label.toLowerCase()}</div>`;
