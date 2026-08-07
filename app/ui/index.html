@@ -1534,6 +1534,17 @@ function gmailDraftState(c) {
 // workflow ids are stored snake_case (cold_outreach); the card shows them as words
 const workflowLabel = (w) => String(w).replace(/[_-]+/g, ' ');
 
+// A reply's subject is the thread's subject with "Re:" on the front, so the
+// draft block was reprinting the line the context row had already shown two
+// rows above — on 6 of 8 live cards, character for character. It only earns its
+// place when it genuinely differs: a reply retitled by hand, or a calendar
+// invite whose draft subject is the raw event string rather than the card's
+// tidied one. Compared with the Re:/Fwd: prefixes stripped, so "Re: X" against
+// "X" counts as the echo it is.
+const bareSubject = (s) => String(s || '').replace(/^((re|fwd?)\s*:\s*)+/i, '').trim().toLowerCase();
+const draftSubjectEchoesThread = (c) =>
+  Boolean(c.subject) && Boolean(c.draft?.subject) && bareSubject(c.draft.subject) === bareSubject(c.subject);
+
 function cardHtml(c, smtpReady) {
   const cleared = ['sent', 'done', 'skipped', 'archived'].includes(c.status);
   const stamp = c.status !== 'pending'
@@ -1554,13 +1565,17 @@ function cardHtml(c, smtpReady) {
   if (c.draft) {
     const pending = c.status === 'pending';
     // pending drafts get editable to/cc fields; cleared ones show a static line
+    // ...unless dropping it would leave the line with nothing on it: a cleared
+    // compose whose recipient never resolved has no to/cc to fall back on.
+    const hasRecips = c.draft.to.length > 0 || (c.draft.cc?.length || 0) > 0;
+    const echoes = draftSubjectEchoesThread(c) && (pending || hasRecips);
     const recips = pending
       ? `<div class="recips">
           <label>to</label><input class="recip" data-field="to" data-card="${c.id}" value="${esc(c.draft.to.join(', '))}" placeholder="add an address" spellcheck="false">
           <label>cc</label><input class="recip" data-field="cc" data-card="${c.id}" value="${esc((c.draft.cc || []).join(', '))}" placeholder="none" spellcheck="false">
         </div>
-        <div class="meta">${esc(c.draft.subject)}</div>`
-      : `<div class="meta">to: ${esc(c.draft.to.join(', '))}${c.draft.cc?.length ? ` &nbsp;cc: ${esc(c.draft.cc.join(', '))}` : ''} &nbsp;·&nbsp; ${esc(c.draft.subject)}</div>`;
+        ${echoes ? '' : `<div class="meta">${esc(c.draft.subject)}</div>`}`
+      : `<div class="meta">to: ${esc(c.draft.to.join(', '))}${c.draft.cc?.length ? ` &nbsp;cc: ${esc(c.draft.cc.join(', '))}` : ''}${echoes ? '' : ` &nbsp;·&nbsp; ${esc(c.draft.subject)}`}</div>`;
     draft = `
       <div class="draft">
         <div class="label">${isCompose ? 'draft email' : 'draft reply'}</div>
