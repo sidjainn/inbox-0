@@ -80,8 +80,11 @@ export function cardHtml(c, smtpReady) {
     ? `<span class="via" title="raised by the ${esc(workflowLabel(c.workflow))} workflow">${esc(workflowLabel(c.workflow))}</span>`
     : '';
   // the card leads with what to do. That's the proposal — or, on a composed
-  // email, which has none, the line the user typed to produce it.
-  const lead = c.proposal || (isCompose ? c.instruction : '');
+  // email, which has none, the line the user typed to produce it. A card with
+  // neither falls through to '': the lead is dropped below when it's empty, and
+  // a card missing one line is worth immeasurably more than a throw from here,
+  // which takes out the whole feed rather than this one card.
+  const lead = c.proposal || (isCompose ? c.instruction : '') || '';
   const leadLinks = lead.match(URL_RE) || [];
   const leadText = leadLinks.length ? lead.replace(URL_RE, '').trim() : lead;
 
