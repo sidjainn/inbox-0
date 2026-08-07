@@ -691,6 +691,12 @@ const TABS = [
   { key: 'cleared', label: 'Cleared', match: c => ['done', 'skipped', 'archived', 'archive_queued'].includes(c.status) },
 ];
 
+// The tabs on the right of the ribbon: not filters over the cards but the
+// app's own furniture — what it's connected to, what it knows about you, what
+// it watches for. Listed once, because three places were asking "is this a
+// card tab?" and each had its own answer.
+const SIDE_TABS = ['setup', 'memory', 'workflows'];
+
 function esc(s) {
   return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
@@ -1088,6 +1094,96 @@ let wfSource = null;  // that file shown as raw markdown instead of the form
 let wfErr = '';
 let wfNote = ''; // something the app did differently from what was asked, said out loud
 let confirmDeleteWf = null; // file whose delete is waiting on a second click
+
+// ---------- memory: the three files every draft is written against ----------
+// Always three, so `memory` is null while unknown and never a meaningful [].
+let memory = null;
+let editingMem = null; // key open in the editor; a repaint while set would eat the typing
+let memErr = '';
+
+async function loadMemory() {
+  const r = await fetch('/api/memory').catch(() => null);
+  const out = r && r.ok ? await r.json().catch(() => null) : null;
+  // as with the workflow list: a request that didn't come back means "unknown",
+  // not "empty", and blanking the tab on a blip loses whatever is being read
+  if (out && Array.isArray(out.files)) { memory = out.files; memErr = ''; }
+  else {
+    memErr = 'could not reach the server — this is the last copy it gave';
+    if (memory === null) memory = [];
+  }
+  if (lastState) render(lastState); // refreshes the tab count
+  if (activeTab === 'memory') renderMemory(true);
+}
+
+const memWritten = (f) => Boolean(f.text.trim());
+
+function memoryHtml(f) {
+  const editing = editingMem === f.key;
+  const written = memWritten(f);
+  return `
+  <article class="card ${written ? '' : 'off'}" id="mem-${esc(f.key)}">
+    <div class="card-top">
+      <span class="no" title="${esc(f.name)}">${esc(f.name)}</span>
+      <span class="tag">${esc(f.is)}</span>
+      <span class="when">${written
+        ? `${(f.bytes / 1024).toFixed(1)} kB · ${esc(whenAgo(f.updatedAt))}`
+        : 'not written yet'}</span>
+      <span class="wf-ctl">
+        <button class="icon-btn" data-mem-${editing ? 'cancel' : 'edit'}="${esc(f.key)}"
+          title="${editing ? 'discard changes' : 'edit this file'}"
+          aria-label="${editing ? 'cancel' : 'edit'}">${editing ? '✕' : '✎'}</button>
+      </span>
+    </div>
+    ${editing ? `
+    <div class="wf-editor">
+      <div class="wf-gutter" data-wf-gutter="mem:${esc(f.key)}">${gutterFor(f.text)}</div>
+      <textarea class="wf-edit" data-wf-text="mem:${esc(f.key)}" spellcheck="false">${esc(f.text)}</textarea>
+    </div>
+    <div class="actions"><button class="primary" data-mem-save="${esc(f.key)}">save</button></div>`
+    : (written
+      ? `<div class="wf-body">${mdToHtml(f.text)}</div>`
+      : `<div class="why">Nothing here yet. <b>Setup → your voice and context</b> writes the first pass of all three from your own sent mail — or press ✎ and write it yourself.</div>`)}
+    <div class="err" data-mem-err="${esc(f.key)}"></div>
+  </article>`;
+}
+
+function renderMemory(force) {
+  if (editingMem && !force) return;
+  const list = memory === null ? '<div class="empty">loading…</div>' : memory.map(memoryHtml).join('');
+  const bare = Array.isArray(memory) && memory.length > 0 && memory.every(f => !memWritten(f));
+  $('#main').innerHTML = `
+    ${memErr ? `<div class="err">${esc(memErr)}</div>` : ''}
+    <details class="wf-help"${bare ? ' open' : ''}>
+      <summary>what these three are</summary>
+      <div class="inner">
+        <h2>What every draft is written against</h2>
+        <p>A sweep reads all three before it writes a word. <b>voice</b> is how you sound, <b>people</b> is who you're talking to and in what register, <b>me</b> is what you're actually working on — so a draft can be specific instead of vague.</p>
+        <p>They're also where your preferences live. Saying <i>stop showing me the morning briefs</i> in chat writes a line into one of these; this tab is the same line, editable by hand.</p>
+        <p>They stay on this machine — gitignored, never committed, and the only copy is the one on disk.</p>
+      </div>
+    </details>
+    ${list}`;
+}
+
+async function saveMemory(key) {
+  const ta = document.querySelector(`[data-wf-text="mem:${key}"]`);
+  const err = document.querySelector(`[data-mem-err="${key}"]`);
+  if (!ta) return;
+  if (err) err.textContent = '';
+  const r = await fetch(`/api/memory/${encodeURIComponent(key)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: ta.value }),
+  }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : null;
+  if (!r || !r.ok) {
+    if (err) err.textContent = `✕ ${out?.error || 'could not save — the server did not answer'}`;
+    return;
+  }
+  editingMem = null;
+  await loadMemory();
+  renderMemory(true);
+}
 
 async function loadWorkflows() {
   const r = await fetch('/api/workflows').catch(() => null);
@@ -1690,18 +1786,20 @@ function render(state) {
   renderSynced();
   renderSweepRun(state.sweepRun);
 
-  if (!['workflows', 'setup'].includes(activeTab) && !TABS.some(t => t.key === activeTab)) activeTab = 'todo';
+  if (!SIDE_TABS.includes(activeTab) && !TABS.some(t => t.key === activeTab)) activeTab = 'todo';
   $('#tabs').innerHTML = TABS.map(t => {
     const n = cards.filter(t.match).length;
     return `<button class="tab ${t.key === activeTab ? 'active' : ''}" data-tab="${t.key}">${t.label}<span class="cnt">${n}</span></button>`;
   }).join('')
     + `<button class="tab ${activeTab === 'setup' ? 'active' : ''}" data-tab="setup">Setup<span class="cnt">${setup ? `${setupDone()}/5` : '·'}</span></button>`
+    + `<button class="tab ${activeTab === 'memory' ? 'active' : ''}" data-tab="memory">Memory<span class="cnt">${memory ? `${memory.filter(memWritten).length}/3` : '·'}</span></button>`
     + `<button class="tab ${activeTab === 'workflows' ? 'active' : ''}" data-tab="workflows">Workflows<span class="cnt">${workflows ? workflows.length : '·'}</span></button>`;
 
-  // setup and workflows are the app's own furniture, not the mail: the compose
-  // box and the card list have nothing to say on either
-  $('#compose').hidden = activeTab === 'workflows' || activeTab === 'setup';
+  // these three are the app's own furniture, not the mail: the compose box and
+  // the card list have nothing to say on any of them
+  $('#compose').hidden = SIDE_TABS.includes(activeTab);
   if (activeTab === 'setup') { $('#main').innerHTML = setupHtml(); return; }
+  if (activeTab === 'memory') { renderMemory(); return; }
   if (activeTab === 'workflows') { renderWorkflows(); return; }
 
   const tab = TABS.find(t => t.key === activeTab);
@@ -1806,9 +1904,11 @@ document.addEventListener('click', (e) => {
     wfSource = null;
     wfNote = '';
     confirmDeleteWf = null;
+    editingMem = null;
     // refetch every time, not just the first: the files change under this cache
     // — a sweep, another window, an edit — and a stale list is a wrong list
     if (activeTab === 'workflows') loadWorkflows();
+    if (activeTab === 'memory') loadMemory();
     if (activeTab === 'setup') loadSetup(true);
     if (lastState) render(lastState);
     return;
@@ -1854,6 +1954,12 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('#wf-blank')) return createFromInput('blank');
   const wfUse = e.target.closest('button[data-wf-use]');
   if (wfUse) return createWorkflow({ from: wfUse.dataset.wfUse }, wfUse, 'copying…');
+  const memEdit = e.target.closest('button[data-mem-edit]');
+  if (memEdit) { editingMem = memEdit.dataset.memEdit; renderMemory(true); return; }
+  const memCancel = e.target.closest('button[data-mem-cancel]');
+  if (memCancel) { editingMem = null; renderMemory(true); return; }
+  const memSave = e.target.closest('button[data-mem-save]');
+  if (memSave) return saveMemory(memSave.dataset.memSave);
   const wfEdit = e.target.closest('button[data-wf-edit]');
   if (wfEdit) { editingWf = wfEdit.dataset.wfEdit; wfSource = null; confirmDeleteWf = null; renderWorkflows(true); return; }
   const wfCancel = e.target.closest('button[data-wf-cancel]');
@@ -1959,6 +2065,7 @@ async function poll(force) {
 poll();
 loadSetup(); // decides, once, whether a new install lands on the setup screen
 loadWorkflows(); // one request at startup so the tab shows a count, not a placeholder
+loadMemory();    // same, for the 0/3 → 3/3 on the Memory tab
 setInterval(poll, 1500);
 // ---------- theme: light or dark, remembered across reloads ----------
 // The OS preference is where this *starts*, not a third mode you can sit in:

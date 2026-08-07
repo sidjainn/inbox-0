@@ -921,9 +921,9 @@ const CONTEXT_TOOLS = process.env.CONTEXT_TOOLS || [
 // worse in a way the user can see — the first routine run on a fresh install
 // reported writing "conservatively" for exactly this reason.
 const CONTEXT_FILES = [
-  { name: 'voice/voice.md', is: 'how you write' },
-  { name: 'context/people.md', is: 'who you write to' },
-  { name: 'context/me.md', is: "what you're working on" },
+  { key: 'voice', name: 'voice/voice.md', is: 'how you write' },
+  { key: 'people', name: 'context/people.md', is: 'who you write to' },
+  { key: 'me', name: 'context/me.md', is: "what you're working on" },
 ];
 
 const CONTEXT_PROMPT = [
@@ -1062,6 +1062,30 @@ function contextFiles() {
       // the committed templates are a kilobyte of prompts; anything under 400
       // bytes is a stub or a half-written file, and won't shape a draft
       ok: Boolean(st && st.size > 400),
+      bytes: st ? st.size : 0,
+      updatedAt: st ? st.mtime.toISOString() : null,
+    };
+  });
+}
+
+// The same three files the setup step reports on, but read whole, so the Memory
+// tab can show and save what the sweep actually drafts from. The path is looked
+// up by key against the table above and never assembled from the request, so
+// there is no shape of URL that names a file this doesn't already own.
+function memoryPath(key) {
+  const f = CONTEXT_FILES.find((x) => x.key === key);
+  return f ? path.join(ROOT, f.name) : null;
+}
+
+function readMemory() {
+  return CONTEXT_FILES.map((f) => {
+    const p = path.join(ROOT, f.name);
+    const st = fs.existsSync(p) ? fs.statSync(p) : null;
+    return {
+      key: f.key,
+      name: f.name,
+      is: f.is,
+      text: st ? fs.readFileSync(p, 'utf8') : '',
       bytes: st ? st.size : 0,
       updatedAt: st ? st.mtime.toISOString() : null,
     };
@@ -1289,6 +1313,33 @@ const server = http.createServer(async (req, res) => {
       smtpReady: Boolean(env.GMAIL_USER && env.GMAIL_APP_PASSWORD),
     });
     return;
+  }
+
+  // ---------- memory ----------
+
+  if (req.method === 'GET' && url.pathname === '/api/memory') {
+    return json(res, 200, { files: readMemory() });
+  }
+
+  const memMatch = url.pathname.match(/^\/api\/memory\/([a-z]+)$/);
+  if (req.method === 'POST' && memMatch) {
+    const p = memoryPath(memMatch[1]);
+    if (!p) return json(res, 404, { error: 'no such file' });
+    const body = await readBody(req).catch(() => ({}));
+    // Same guard the workflow save uses, and for a stronger reason: these three
+    // cost a read of the sent mail to rebuild, and they are gitignored, so an
+    // empty save has nothing to come back from. An empty file is a slip.
+    if (typeof body.text !== 'string' || !body.text.trim()) {
+      return json(res, 400, { error: 'nothing to save' });
+    }
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, body.text);
+    appendLog({
+      actor: 'user:ui',
+      event: 'memory edited',
+      detail: CONTEXT_FILES.find((x) => x.key === memMatch[1]).name,
+    });
+    return json(res, 200, { ok: true });
   }
 
   if (req.method === 'GET' && url.pathname === '/api/workflows') {
