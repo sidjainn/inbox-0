@@ -1285,6 +1285,26 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // The page's stylesheet and its ES modules. Matched against the directory
+  // listing the same way the fonts below are, so a name can't walk out of ui/.
+  // Explicitly uncached, unlike the fonts: these change every time the app
+  // does, and a browser holding yesterday's module is a bug you debug twice.
+  if (req.method === 'GET' && (url.pathname === '/app.css' || url.pathname.startsWith('/js/'))) {
+    const [dir, want] = url.pathname === '/app.css'
+      ? [path.join(HERE, 'ui'), 'app.css']
+      : [path.join(HERE, 'ui', 'js'), url.pathname.slice('/js/'.length)];
+    if (fs.existsSync(dir) && fs.readdirSync(dir).includes(want)) {
+      res.writeHead(200, {
+        'Content-Type': `${want.endsWith('.css') ? 'text/css' : 'text/javascript'}; charset=utf-8`,
+        'Cache-Control': 'no-store',
+      });
+      res.end(fs.readFileSync(path.join(dir, want)));
+    } else {
+      res.writeHead(404).end('not found');
+    }
+    return;
+  }
+
   // The three bundled faces. Names are matched against the directory listing
   // rather than joined from the URL, so a path can't walk out of ui/fonts/.
   if (req.method === 'GET' && url.pathname.startsWith('/fonts/')) {

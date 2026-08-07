@@ -1,0 +1,645 @@
+/* ---------- faces ----------
+   Three bundled variable faces, served off this server from app/ui/fonts/.
+   They ship with the app rather than being fetched, so the page renders the
+   same offline as on and — the reason they're here at all — the same on
+   Windows as on a Mac. The OS stacks that used to do this job resolved to a
+   different pairing on every machine.
+
+   Latin and latin-ext are separate files under a unicode-range, so a page
+   with no accented characters in it never asks for the second one. There is
+   no italic file: nothing on this page is set in italic, and a synthesised
+   slant on a text face looks worse than the upright it replaces. */
+@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;
+  src:url(/fonts/inter-normal-latin.woff2) format("woff2");
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;
+  src:url(/fonts/inter-normal-latin-ext.woff2) format("woff2");
+  unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:Newsreader;font-style:normal;font-weight:200 800;font-display:swap;
+  src:url(/fonts/newsreader-normal-latin.woff2) format("woff2");
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:Newsreader;font-style:normal;font-weight:200 800;font-display:swap;
+  src:url(/fonts/newsreader-normal-latin-ext.woff2) format("woff2");
+  unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Geist Mono";font-style:normal;font-weight:100 900;font-display:swap;
+  src:url(/fonts/geistmono-normal-latin.woff2) format("woff2");
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Geist Mono";font-style:normal;font-weight:100 900;font-display:swap;
+  src:url(/fonts/geistmono-normal-latin-ext.woff2) format("woff2");
+  unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+
+/* ---------- tokens ---------- */
+:root {
+  color-scheme: light;
+  /* Stone, not sepia. The paper used to be #f6f2e9 — a distinctly yellow
+     cream that, under a brick-red accent, dated the whole page. It's a warm
+     neutral now: the warmth survives, the yellow doesn't, and the accent
+     moved with it from brick to terracotta.
+
+     --ink-faint carries the timestamps, the footer and every "· optional"
+     aside. It was #8d919b, about 3:1 on card — under anything you'd want to
+     read. Darkened until it clears 4:1 while still reading as the quietest
+     ink on the page. */
+  /* The page is darker than the card, not the same shade of nearly-white.
+     It used to be 1.09:1 between them — cards didn't sit *on* anything, and
+     --card-2, the inset draft panel, came out at 1.02:1 against the page,
+     which is to say invisible. Dropping the paper and taking the card to
+     pure white buys that separation back without touching a single layout
+     rule; everything below just reads as objects on a surface now. */
+  --paper:#eae5dc; --paper-2:#e1dbd0; --card:#ffffff; --card-2:#f6f3ed;
+  /* --ink-soft carries most of the prose on this page: card summaries, the
+     setup explanations, workflow descriptions. At #615c56 it was grey where
+     it should have been ink, which is most of what made the page read as
+     switched off rather than quiet. */
+  --ink:#1a1816; --ink-soft:#524d46; --ink-faint:#7b756d;
+  --hair:rgba(27,25,23,.08);
+  /* Two boundary tokens, because they are two jobs. --line rules *between*
+     things — thread rows, table cells, the footer — and wants to stay quiet.
+     --edge draws the outline *of* a thing — a button, an input, a card — and
+     has to be seen, or the control reads as disabled. One token trying to be
+     both sat at 1.33:1 and lost the argument in both directions. */
+  --line:#e2dbd1; --edge:#c9bfb0;
+  --accent:#b8482f; --accent-ink:#fff; --accent-soft:#f8e6e0;
+  --ok:#2b6449; --ok-soft:#e3efe8; --warn:#855d10; --warn-soft:#f5ecd9;
+  --shadow-1:0 1px 2px rgba(50,40,32,.07), 0 2px 8px rgba(50,40,32,.06);
+  --shadow-2:0 2px 4px rgba(50,40,32,.08), 0 14px 30px rgba(50,40,32,.13);
+  /* Halved. At .10 the bloom behind the masthead hazed the top of the page
+     instead of warming it — most visible in dark mode, where it read as a
+     smear rather than a light source. */
+  --glow:rgba(192,85,64,.05);
+  /* Three voices, and the split between them is the whole type system:
+
+     --sans   the app talking. Every label, tab, button, field and count.
+     --serif  the inbox talking. Card headline, summary, email bodies — the
+              text that arrived from a person and is there to be read.
+     --mono   the machine talking, and only that: addresses, timestamps,
+              card numbers, file paths, the text you copy out of the page.
+
+     Mono used to do the sans column's job as well, in uppercase, tracked
+     wide, on every label at once — which made the whole page read as a
+     terminal readout rather than an inbox. It's furniture now, not the
+     texture. Each stack keeps an OS fallback for the moment before the
+     bundled file lands. */
+  --sans:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --serif:Newsreader,ui-serif,"New York",Charter,Georgia,serif;
+  --mono:"Geist Mono",ui-monospace,"SF Mono",Menlo,"Cascadia Mono",Consolas,monospace;
+  /* One scale, shared by all three faces. Every rule below picks a step; none
+     invents its own size. The 12px step used to be called --t-mono, back when
+     12px and mono were the same decision — they aren't any more, and it now
+     sets the sans meta lines as often as it sets an address.
+     --t-ui is the control step: tabs and buttons, which stopped being mono
+     caps and needed a size a sentence-case sans label can live at. */
+  --t-micro:11px; --t-tiny:12px; --t-small:14px; --t-ui:13.5px; --t-body:16.5px; --t-lead:21px;
+  /* Tracking is a function of size *and case*. The caps steps came down by
+     half: mono at .16em needed the air to separate, a sans at 11px does not
+     and looked spaced-out instead of set. */
+  --track-tight:-.022em; --track-caps:.075em; --track-wide:.02em;
+  /* height of the sticky wordmark bar — the tab bar parks directly under it */
+  --bar:42px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  color-scheme: dark;
+  /* The dark half of stone, and the harder half to get right: a warm dark
+     browns up fast. Three things keep it stone rather than mud — the greys
+     are near-neutral with only a trace of warmth, --ink lost the yellow it
+     had at #ece7db, and the accent gained chroma rather than losing it,
+     because a terracotta thinned out against near-black turns salmon.
+     --card is also lifted further off --paper than it was: at this contrast
+     a card needs its own edge to read as an object. */
+  /* Same contrast pass as the light theme: the page drops away from the card
+     so a card reads as a lit object, and --edge separates from --line. Dark
+     needs a wider gap between the two than light does — a hairline at this
+     luminance disappears long before a control outline does. */
+  --paper:#0d0c0b; --paper-2:#151413; --card:#232120; --card-2:#2c2a27;
+  --ink:#eae7e1; --ink-soft:#aaa49d; --ink-faint:#8a847c;
+  --line:#332f2b; --edge:#5c544b; --hair:rgba(255,255,255,.07);
+  --accent:#ef7250; --accent-ink:#1c0d07; --accent-soft:#38201a;
+  --ok:#6cbf95; --ok-soft:#1b2a23; --warn:#d9a441; --warn-soft:#2b2415;
+  --shadow-1:0 1px 2px rgba(0,0,0,.4), 0 2px 8px rgba(0,0,0,.28);
+  --shadow-2:0 2px 6px rgba(0,0,0,.45), 0 14px 34px rgba(0,0,0,.4);
+  --glow:rgba(239,114,80,.07);
+}}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  /* The dark half of stone, and the harder half to get right: a warm dark
+     browns up fast. Three things keep it stone rather than mud — the greys
+     are near-neutral with only a trace of warmth, --ink lost the yellow it
+     had at #ece7db, and the accent gained chroma rather than losing it,
+     because a terracotta thinned out against near-black turns salmon.
+     --card is also lifted further off --paper than it was: at this contrast
+     a card needs its own edge to read as an object. */
+  /* Same contrast pass as the light theme: the page drops away from the card
+     so a card reads as a lit object, and --edge separates from --line. Dark
+     needs a wider gap between the two than light does — a hairline at this
+     luminance disappears long before a control outline does. */
+  --paper:#0d0c0b; --paper-2:#151413; --card:#232120; --card-2:#2c2a27;
+  --ink:#eae7e1; --ink-soft:#aaa49d; --ink-faint:#8a847c;
+  --line:#332f2b; --edge:#5c544b; --hair:rgba(255,255,255,.07);
+  --accent:#ef7250; --accent-ink:#1c0d07; --accent-soft:#38201a;
+  --ok:#6cbf95; --ok-soft:#1b2a23; --warn:#d9a441; --warn-soft:#2b2415;
+  --shadow-1:0 1px 2px rgba(0,0,0,.4), 0 2px 8px rgba(0,0,0,.28);
+  --shadow-2:0 2px 6px rgba(0,0,0,.45), 0 14px 34px rgba(0,0,0,.4);
+  --glow:rgba(239,114,80,.07);
+}
+
+*{box-sizing:border-box;margin:0}
+/* Figures that sit in a column — thread dates, tab counts, card numbers, the
+   synced line — set on the tabular figures so digits share one width and the
+   column stops shivering as the values change. Prose keeps proportional
+   figures, which is what it wants. */
+.date,.no,.when,.cnt,.thread-row .d,details.thr>summary .d{font-variant-numeric:tabular-nums}
+html{background:var(--paper)}
+/* Optical sizing is why Newsreader is here: the same file sets the 21px card
+   headline and the 14px summary, and picks up the heavier stems and looser
+   fit the small one needs. Left to `auto` it tracks font-size on its own. */
+html{font-optical-sizing:auto;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+body{
+  font-family:var(--sans); font-size:var(--t-body); line-height:1.6; color:var(--ink);
+  max-width:840px; margin:0 auto; padding:44px 22px 140px;
+  background:var(--paper); position:relative;
+  transition:background .35s ease, color .35s ease;
+}
+/* A warm bloom behind the masthead. Declared once here and reused by the two
+   sticky bars: they are opaque, so they paint over this layer, and a bar
+   filled with flat --paper would cut a hard edge across the gradient exactly
+   where the bloom is strongest. Both are anchored to the viewport — this via
+   position:fixed, the bars via background-attachment:fixed — so the gradient
+   is measured against the same box in both places and meets seamlessly. */
+:root{ --bloom:radial-gradient(120% 55% at 50% -10%, var(--glow), transparent 70%) }
+body::before{
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:0;
+  background-image:var(--bloom);
+}
+body>*{position:relative;z-index:1}
+
+/* ---------- masthead ---------- */
+/* No rule under the masthead. It sat a hairline between the synced line and
+   the tab bar — which already has its own bottom border, being sticky — so
+   the region carried two separators for one boundary, and the top one had
+   nothing on either side of it that needed telling apart. The tabs' own
+   padding provides the gap now. */
+header{padding-bottom:0;margin-bottom:0}
+/* an h3 for the outline; font-weight pinned so the UA's heading bold doesn't
+   restyle it. Set at the small step rather than micro — it's the page's
+   wordmark, and caps tracking at 10.5px read as a caption. */
+.kicker{font-family:var(--sans);font-size:var(--t-ui);font-weight:600;letter-spacing:var(--track-caps);text-transform:uppercase;color:var(--accent)}
+.masthead-meta{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px;margin-top:10px}
+.masthead-meta .date{font-family:var(--sans);font-size:var(--t-tiny);color:var(--ink-faint)}
+/* the sweep runs for minutes, so this button is smaller than a card action —
+   it starts work elsewhere rather than clearing the card in front of you */
+#sweep-btn{padding:5px 11px}
+/* Both error slots reserved 15px against a layout jump, and both are empty
+   almost always — between them they held ~36px of nothing directly under the
+   masthead. They collapse when empty instead, the way #cred-err already did.
+   An error arriving moves the page a little, which is the correct amount of
+   attention for an error arriving. */
+#sweep-err{font-family:var(--sans);font-size:var(--t-tiny);color:var(--accent);min-height:15px;margin-top:6px}
+#sweep-err:empty,#compose-err:empty{display:none}
+
+/* Theme switch. Rides the wordmark row: it was fixed against the right edge,
+   which put it on top of the sticky tab bar as soon as a tab reached that
+   edge. It's a set-once control, so scrolling away with the masthead costs
+   nothing and the tab bar gets its full width back. */
+/* The wordmark row stays put; the synced line scrolls away with the rest of
+   the masthead. It's a body child, not a header child — sticky only holds
+   while its containing block is on screen, so inside <header> it would come
+   unstuck the moment the masthead cleared the top. */
+/* Opaque, not frosted. Both sticky bars were 88% paper over a 12px backdrop
+   blur, which meant 12% of whatever scrolled behind them came through — the
+   blur softened the text into smudges rather than hiding it. That was always
+   true; the bottom rule under the tab bar was hiding it, by giving the band a
+   hard edge so the see-through read as frosting instead of as bleed. Take the
+   rule away and there is nothing left to excuse it, so the bar has to be a
+   surface. Solid --paper also means the two composited layers the blur forced
+   are gone. */
+.masthead-top{position:sticky;top:0;z-index:30;min-height:var(--bar);
+  display:flex;justify-content:space-between;align-items:center;gap:12px;
+  background-image:var(--bloom);background-attachment:fixed;background-color:var(--paper)}
+.theme{display:flex;gap:2px;padding:3px;border:1px solid var(--edge);border-radius:999px;
+  background:color-mix(in srgb, var(--card) 90%, transparent);
+  backdrop-filter:blur(10px) saturate(1.1);box-shadow:var(--shadow-1)}
+.theme button{
+  all:unset;cursor:pointer;width:26px;height:22px;border-radius:999px;display:grid;place-items:center;
+  font-size:var(--t-tiny);color:var(--ink-faint);transition:background .18s,color .18s}
+.theme button:hover{color:var(--ink)}
+.theme button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+
+/* send state rides on the synced line — it's one more fact about the page's
+   readiness, not a banner worth its own block */
+.date .send-ok{color:var(--ok)}
+.date .send-off{color:var(--accent)}
+
+/* ---------- compose ---------- */
+#compose{display:flex;gap:8px;margin:18px 0 4px}
+#compose[hidden]{display:none} /* display:flex would otherwise win over [hidden] */
+#compose input{
+  flex:1;font-family:var(--sans);font-size:var(--t-small);color:var(--ink);background:var(--card);
+  border:1px solid var(--edge);border-radius:8px;padding:11px 13px;box-shadow:var(--shadow-1);
+  transition:border-color .18s, box-shadow .18s}
+#compose input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+#compose input::placeholder{color:var(--ink-faint)}
+#compose button{white-space:nowrap}
+#compose.busy input,#compose.busy button{opacity:.5;pointer-events:none}
+#compose-err{font-family:var(--sans);font-size:var(--t-tiny);color:var(--accent);min-height:15px}
+
+/* ---------- tabs ----------
+   No bottom rule: the line stated the bar's edge permanently, including at
+   rest against an empty gap, which is where it read as decoration. The edge
+   that matters is the one you see when a card is actually passing underneath,
+   and an opaque bar draws that by itself — the card simply stops. What it
+   cannot do while translucent is stop the card *showing through*, which is
+   the whole reason this is a solid surface now rather than frosted glass. */
+#tabs{position:sticky;top:var(--bar);z-index:20;display:flex;gap:4px;flex-wrap:wrap;
+  background-image:var(--bloom);background-attachment:fixed;background-color:var(--paper);
+  padding:18px 0 10px;margin-bottom:22px}
+/* Set in sentence case, not uppercase mono. A tab is a place in the app, and
+   the row of them is the first thing read on the page — TO DO / SENT /
+   CLEARED tracked out in caps announced itself far louder than a filter
+   needs to. Weight carries the emphasis instead of case. */
+.tab{font-family:var(--sans);font-size:var(--t-ui);font-weight:500;letter-spacing:0;
+  color:var(--ink-soft);background:transparent;border:1px solid transparent;border-radius:999px;
+  padding:7px 13px;cursor:pointer;display:inline-flex;gap:7px;align-items:center;
+  transition:color .18s,background .18s,border-color .18s}
+.tab:hover{color:var(--ink);background:var(--card-2)}
+.tab.active{color:var(--accent);border-color:var(--accent);background:var(--accent-soft);font-weight:600}
+.tab .cnt{font-size:var(--t-micro);font-weight:600;letter-spacing:0;background:var(--line);color:var(--ink);border-radius:999px;
+  padding:1px 7px;min-width:20px;text-align:center;transition:background .18s,color .18s}
+.tab.active .cnt{background:var(--accent);color:var(--accent-ink)}
+/* the card filters are one set; setup and workflows are different surfaces, so
+   they sit apart at the far end rather than reading as more statuses */
+.tab[data-tab="setup"]{margin-left:auto}
+
+/* ---------- card ---------- */
+.card{position:relative;background:var(--card);border:1px solid var(--edge);border-radius:12px;
+  padding:22px 24px 20px 26px;margin-bottom:18px;box-shadow:var(--shadow-1);overflow:hidden;
+  transition:box-shadow .25s ease, border-color .25s ease}
+/* Lifted with light, not geometry. This used to also translateY(-2px), and
+   while the two endpoints were whole pixels the 250ms in between was not:
+   the card spent the transition on fractional offsets and every glyph inside
+   it got resampled, which read as the card going briefly out of focus. The
+   deeper shadow says the same thing and leaves the text alone. */
+.card:hover{box-shadow:var(--shadow-2);border-color:var(--hair)}
+/* status spine */
+.card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent);opacity:.85}
+.card[data-status="sent"]::before{background:var(--ok)}
+.card[data-status="done"]::before,.card[data-status="skipped"]::before{background:var(--ink-faint)}
+.card[data-status="archived"]::before,.card[data-status="archive_queued"]::before{background:var(--warn)}
+.card.cleared{opacity:.72}
+.card.cleared:hover{opacity:1}
+
+.card-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+/* the status stamp is absolute in the top-right corner; every non-pending card
+   has one, so keep the right-aligned timestamp out of its lane (widest is
+   "archived"). archive_queued is stamped too but isn't in the cleared set.
+   Scoped to cards that carry a status at all — a workflow card has none, and
+   was reserving a stamp lane for a stamp that never comes. */
+.card[data-status]:not([data-status="pending"]) .card-top{padding-right:100px}
+/* a workflow's badge is its filename, which the user names — clamped so a
+   long one can't push the cadence and the controls onto a second line */
+.no{font-family:var(--mono);font-weight:600;font-size:var(--t-tiny);letter-spacing:var(--track-wide);color:var(--ink-faint);
+  border:1px solid var(--edge);border-radius:999px;padding:2px 9px;
+  flex:0 1 auto;min-width:0;max-width:min(38%,240px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag{font-family:var(--sans);font-weight:600;font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;color:var(--accent)}
+/* Which workflow raised this card. A follow-up card is the only kind the user
+   didn't get because mail arrived — it exists because a rule they wrote fired
+   on silence — and without this the card gave no hint of that, which made a
+   nudge to someone who never replied look like a thread that had just come
+   in. Quieter than .tag: the category is what the card is, this is only where
+   it came from. */
+.via{font-family:var(--sans);font-weight:500;font-size:var(--t-micro);letter-spacing:var(--track-caps);
+  text-transform:uppercase;color:var(--ink-faint);margin-left:-4px}
+.via::before{content:"·";margin-right:7px}
+.when{font-family:var(--mono);font-size:var(--t-tiny);color:var(--ink-faint);margin-left:auto}
+/* The card's serif column: the headline, the summary under it, and further
+   down the draft and thread bodies. All of it is text that came out of the
+   inbox or was written to go back into it — the reason the page exists —
+   and it's the only text on the page set to be read rather than scanned. */
+/* What to do reads first and biggest. The subject used to hold this slot, but
+   a subject is what the sender chose to call it — half of them are marketing
+   copy — while this is the one line that decides whether the card needs you. */
+.lead{font-family:var(--serif);font-size:var(--t-lead);font-weight:600;line-height:1.3;
+  letter-spacing:0;margin-bottom:7px;overflow-wrap:anywhere}
+/* who + what, one line, clipped: enough to recognise the thread, never enough
+   to push the card's decision below the fold. Full text on the tooltip. */
+/* A person's name is not machine text. This line was mono, which made every
+   correspondent look like a log entry; it's sans now, with the name carrying
+   the weight and the subject trailing it at normal. */
+.ctx{display:flex;gap:8px;align-items:baseline;font-family:var(--sans);font-size:var(--t-small);
+  color:var(--ink-soft);margin-bottom:7px}
+.ctx .txt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctx .who{color:var(--ink);font-weight:600}
+/* the thread itself is one click away from every card — #all, not #inbox, so
+   it still resolves after the card has been archived */
+.open{flex:0 0 auto;color:var(--accent);text-decoration:none;border-bottom:1px solid transparent}
+.open:hover{border-bottom-color:var(--accent)}
+.links{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:9px}
+.summary{font-family:var(--serif);font-size:var(--t-small);line-height:1.65;color:var(--ink-soft)}
+
+.attach{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.chip{font-family:var(--sans);font-size:var(--t-tiny);color:var(--ink-soft);border:1px solid var(--edge);
+  border-radius:7px;padding:5px 10px;text-decoration:none;background:var(--card-2);
+  display:inline-flex;gap:6px;align-items:center;overflow-wrap:anywhere;transition:border-color .18s,color .18s}
+.chip:hover{border-color:var(--accent);color:var(--accent)}
+.chip .arrow{color:var(--accent)}
+
+
+/* the verbatim prompt behind a composed email */
+/* Quoted prose, so serif — but upright. It was italic, and with no italic
+   file bundled that would now be a synthesised slant; the rule and the
+   softer ink already say "this is quoted" without leaning the text over. */
+.asked{margin-top:10px;padding:9px 13px;border-left:2px solid var(--line);color:var(--ink-soft);
+  font-family:var(--serif);font-size:var(--t-small);line-height:1.55}
+.asked b{font-family:var(--sans);font-weight:600;font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;
+  color:var(--ink-faint);display:block;margin-bottom:3px}
+
+/* ---------- draft ---------- */
+.draft{margin-top:14px;border:1px solid var(--edge);border-radius:10px;padding:14px 16px;background:var(--card-2)}
+.draft .label{font-family:var(--sans);font-weight:600;font-size:var(--t-micro);letter-spacing:var(--track-caps);color:var(--ink-faint);
+  text-transform:uppercase;margin-bottom:7px}
+.draft .meta{font-family:var(--sans);font-size:var(--t-small);color:var(--ink-soft);margin-bottom:9px;overflow-wrap:anywhere}
+/* editable recipients on a pending draft — the labels are the app's, the
+   fields hold addresses, so the split runs right down the middle of the grid */
+.recips{display:grid;grid-template-columns:auto 1fr;gap:6px 8px;align-items:center;margin-bottom:9px}
+.recips label{font-family:var(--sans);font-weight:600;font-size:var(--t-micro);letter-spacing:var(--track-caps);
+  text-transform:uppercase;color:var(--ink-faint)}
+.recip{width:100%;font-family:var(--mono);font-size:var(--t-tiny);color:var(--ink);background:var(--card);
+  border:1px solid var(--edge);border-radius:7px;padding:6px 9px;transition:border-color .18s,box-shadow .18s}
+.recip:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.recip::placeholder{color:var(--ink-faint);opacity:.7}
+.draft .body{font-family:var(--serif);font-size:var(--t-body);line-height:1.65;white-space:pre-wrap;outline:none;border-radius:7px;padding:4px 6px;
+  transition:background .18s, box-shadow .18s}
+.draft .body[contenteditable="true"]:hover{background:var(--card)}
+.draft .body:focus{background:var(--card);box-shadow:0 0 0 3px var(--accent-soft)}
+
+.tweak{display:flex;gap:8px;margin-top:11px}
+.tweak input{flex:1;font-family:var(--sans);font-size:var(--t-small);color:var(--ink);background:var(--card);
+  border:1px solid var(--edge);border-radius:8px;padding:9px 11px;transition:border-color .18s,box-shadow .18s}
+.tweak input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.tweak input::placeholder{color:var(--ink-faint)}
+.tweak button{white-space:nowrap}
+.tweak.busy input,.tweak.busy button{opacity:.5;pointer-events:none}
+
+/* ---------- threads / accordion ---------- */
+.threads{margin-top:14px;border-top:1px solid var(--line)}
+/* Date then subject. The date is a fixed column of digits and stays mono for
+   it; the subject is what someone typed, and reads as such. */
+.thread-row{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);
+  font-family:var(--sans);font-size:var(--t-small);color:var(--ink-soft);align-items:baseline}
+.thread-row .d,details.thr>summary .d{font-family:var(--mono);font-size:var(--t-tiny);color:var(--ink-faint)}
+.thread-row .d{flex:0 0 46px}
+.thread-row .s{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+details.thr{border-bottom:1px solid var(--line)}
+details.thr>summary{display:flex;gap:10px;padding:8px 0;align-items:baseline;cursor:pointer;
+  font-family:var(--sans);font-size:var(--t-small);color:var(--ink-soft);list-style:none;transition:color .15s}
+details.thr>summary::-webkit-details-marker{display:none}
+details.thr>summary::before{content:"▸";flex:0 0 10px;color:var(--accent);transition:transform .2s ease}
+details.thr[open]>summary::before{transform:rotate(90deg)}
+details.thr>summary:hover{color:var(--ink)}
+details.thr>summary .d{flex:0 0 46px}
+details.thr>summary .s{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+details.thr[open]>summary .s{white-space:normal}
+.thr-body{padding:4px 0 14px 20px;font-family:var(--serif);font-size:var(--t-small);line-height:1.65;color:var(--ink);white-space:pre-wrap;
+  animation:reveal .22s ease}
+.thr-body .more{display:inline-block;margin-top:9px;font-family:var(--sans);font-size:var(--t-tiny);
+  color:var(--accent);text-decoration:none;border-bottom:1px solid var(--accent)}
+
+/* ---------- buttons ---------- */
+.actions{display:flex;gap:9px;margin-top:17px;flex-wrap:wrap}
+/* Every label in the markup is written lowercase ("sync now", "send reply",
+   "open workflows"), so with the uppercase transform gone they simply read as
+   what they were typed as. Tabs name places and are capitalised; buttons name
+   actions and aren't. */
+button{font-family:var(--sans);font-size:var(--t-ui);font-weight:500;letter-spacing:0;
+  background:var(--card);color:var(--ink);border:1px solid var(--edge);padding:9px 16px;border-radius:8px;
+  cursor:pointer;transition:all .16s ease}
+/* same fix as the card, same reason — a label is mostly text, and -1px of
+   travel blurred all of it for the length of the transition */
+button:hover{border-color:var(--ink);box-shadow:var(--shadow-1)}
+button:active{box-shadow:none}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button.primary:hover{filter:brightness(1.08)}
+button:disabled{opacity:.4;cursor:not-allowed}
+button:disabled:hover{box-shadow:none;border-color:var(--edge)}
+.err{font-family:var(--sans);font-size:var(--t-tiny);color:var(--accent);margin-top:9px}
+
+/* a working spinner while a button's request is in flight (compose, rewrite, send…) */
+@keyframes spin{to{transform:rotate(360deg)}}
+button.working{opacity:1;cursor:progress}
+button.working::before{content:"";display:inline-block;width:.72em;height:.72em;margin-right:.5em;
+  vertical-align:-.1em;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;
+  animation:spin .6s linear infinite}
+
+/* ---------- stamp ---------- */
+.stamp{position:absolute;top:16px;right:18px;font-family:var(--sans);font-weight:600;font-size:var(--t-micro);
+  letter-spacing:var(--track-caps);text-transform:uppercase;padding:3px 9px;border:1px solid currentColor;
+  border-radius:999px;opacity:.9;pointer-events:none}
+.stamp.sent{color:var(--ok)}
+.stamp.done,.stamp.skipped{color:var(--ink-faint)}
+.stamp.archive_queued,.stamp.archived{color:var(--warn)}
+
+/* ---------- setup ---------- */
+/* The one screen written for someone who has never seen the app and is deciding
+   whether to point it at their inbox. So: prose first, one card per step, and
+   every claim it makes about the setup is something it actually checked. */
+.intro{background:var(--card);border:1px solid var(--edge);border-radius:12px;
+  padding:24px 26px;margin-bottom:20px;box-shadow:var(--shadow-1)}
+.intro h2{font-family:var(--serif);font-size:var(--t-lead);font-weight:600;line-height:1.3}
+.intro p{font-size:var(--t-small);line-height:1.65;color:var(--ink-soft);margin-top:10px}
+.intro p b{color:var(--ink);font-weight:600}
+/* the spine carries the step's state, the same way a card's carries its status */
+.card.step[data-state="ok"]::before{background:var(--ok)}
+.card.step[data-state="busy"]::before{background:var(--warn)}
+.card.step[data-state="opt"]::before{background:var(--ink-faint)}
+.pill{font-family:var(--sans);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;
+  border:1px solid currentColor;border-radius:999px;padding:3px 9px;margin-left:auto}
+.pill.ok{color:var(--ok)} .pill.todo{color:var(--accent)}
+.pill.busy{color:var(--warn)} .pill.opt{color:var(--ink-faint)} .pill.wait{color:var(--warn)}
+/* text the user is meant to take somewhere else and paste — set as the block
+   it will become, wrapped rather than scrolled so all of it is visible before
+   it's copied */
+.paste{margin-top:14px;padding:14px 16px;border:1px solid var(--edge);border-left:3px solid var(--accent);
+  border-radius:9px;background:var(--card-2);font-family:var(--mono);font-size:var(--t-tiny);
+  line-height:1.65;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+.why{font-size:var(--t-small);line-height:1.65;color:var(--ink-soft);margin-top:9px}
+.why b{color:var(--ink);font-weight:600}
+.why code{font-family:var(--mono);font-size:.9em;background:var(--card-2);padding:1px 5px;border-radius:4px;color:var(--ink)}
+/* what was checked, one line each — a dot you can read across the column, then
+   the thing, then what it's for or what went wrong */
+.checks{margin-top:14px;border-top:1px solid var(--line)}
+.check{display:flex;gap:10px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line);
+  font-family:var(--sans);font-size:var(--t-tiny);color:var(--ink-soft)}
+.check .dot{flex:0 0 8px;width:8px;height:8px;border-radius:50%;background:var(--ink-faint);align-self:center}
+.check[data-ok="yes"] .dot{background:var(--ok)}
+.check[data-ok="no"] .dot{background:var(--accent)}
+.check[data-ok="wait"] .dot{background:var(--warn)}
+.check .what{flex:0 0 132px;color:var(--ink)}
+.check .said{flex:1;min-width:0;overflow-wrap:anywhere;font-family:var(--mono);font-size:var(--t-tiny)}
+/* nested inside .said, so it inherits the mono the probe's answer is set in —
+   but this half is the sentence explaining what the check is for, not output */
+.check .need{font-family:var(--sans);font-size:var(--t-small);color:var(--ink-faint)}
+/* the steps the app can't do for you: numbered, because they're done elsewhere
+   and in order */
+.guide{margin-top:13px;padding-left:20px;font-size:var(--t-small);line-height:1.7;color:var(--ink-soft)}
+.guide li{margin:5px 0}
+.guide b{color:var(--ink);font-weight:600}
+.guide code{font-family:var(--mono);font-size:.9em;background:var(--card-2);padding:1px 5px;border-radius:4px;color:var(--ink)}
+/* The app password, typed here instead of into a file the user has to find.
+   Same grid as a workflow's fields — this is a form on a card, not a dialog. */
+.creds{display:grid;grid-template-columns:auto 1fr;gap:9px 12px;align-items:center;margin-top:16px}
+.creds label{font-family:var(--sans);font-weight:600;font-size:var(--t-micro);letter-spacing:var(--track-caps);
+  text-transform:uppercase;color:var(--ink-faint);white-space:nowrap}
+.creds input{width:100%;font-family:var(--mono);font-size:var(--t-small);color:var(--ink);background:var(--card);
+  border:1px solid var(--edge);border-radius:7px;padding:9px 11px;transition:border-color .18s,box-shadow .18s}
+.creds input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.creds input::placeholder{color:var(--ink-faint);opacity:.8;font-family:var(--sans)}
+/* the concealed value: dots at the size the real thing would be */
+.masked{font-family:var(--mono);letter-spacing:.12em;color:var(--ink)}
+#cred-err:empty{display:none}
+.step .actions{margin-top:15px;align-items:center}
+/* the aside under a control: what it costs, what it needs, what it won't do */
+.note{font-family:var(--sans);font-size:var(--t-tiny);color:var(--ink-faint);margin-top:11px;line-height:1.6}
+.note code{color:var(--ink)}
+/* sits under the button row, tighter to it than a standalone .note would be */
+.draftnote{margin-top:9px}
+.step input[type="time"]{font-family:var(--mono);font-size:var(--t-small);color:var(--ink);background:var(--card);
+  border:1px solid var(--edge);border-radius:8px;padding:8px 11px}
+.step input[type="time"]:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.setup-foot{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:26px;padding-top:16px;
+  border-top:1px solid var(--line);font-family:var(--sans);font-size:var(--t-tiny);color:var(--ink-faint)}
+.setup-foot .fill{flex:1}
+
+/* ---------- workflows ---------- */
+/* What a workflow is, and four that already work. Open for someone with no
+   rules yet — this tab is where they'd learn what one even is — and folded
+   away once they have some, so the tab goes back to being a list of rules. */
+.wf-help{margin-bottom:20px;border:1px solid var(--edge);border-radius:12px;background:var(--card);
+  box-shadow:var(--shadow-1);overflow:hidden}
+.wf-help>summary{cursor:pointer;list-style:none;padding:15px 22px;display:flex;gap:9px;align-items:center;
+  font-family:var(--sans);font-size:var(--t-tiny);letter-spacing:var(--track-wide);text-transform:uppercase;
+  color:var(--accent);transition:background .15s}
+.wf-help>summary::-webkit-details-marker{display:none}
+.wf-help>summary::before{content:"▸";transition:transform .2s ease}
+.wf-help[open]>summary::before{transform:rotate(90deg)}
+.wf-help>summary:hover{background:var(--card-2)}
+.wf-help .inner{padding:2px 24px 22px}
+.wf-help h2{font-family:var(--serif);font-size:var(--t-lead);font-weight:600;line-height:1.3}
+.wf-help p{font-size:var(--t-small);line-height:1.65;color:var(--ink-soft);margin-top:10px}
+.wf-help p b{color:var(--ink);font-weight:600}
+/* a template reads as the sentence it will enforce, with its numbers beneath */
+.ex{display:flex;gap:14px;align-items:center;padding:13px 0;border-top:1px solid var(--line)}
+.ex .body{flex:1;min-width:0}
+.ex .t{font-size:var(--t-small);line-height:1.5;color:var(--ink)}
+.ex .c{font-family:var(--sans);font-size:var(--t-tiny);color:var(--ink-faint);margin-top:4px}
+.ex button{white-space:nowrap;padding:7px 13px}
+.wf-new{display:flex;gap:8px;margin-bottom:20px}
+.wf-new input{flex:1;font-family:var(--sans);font-size:var(--t-small);color:var(--ink);background:var(--card);
+  border:1px solid var(--edge);border-radius:8px;padding:11px 13px;box-shadow:var(--shadow-1)}
+.wf-new input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.wf-new input::placeholder{color:var(--ink-faint)}
+/* A disabled workflow is switched off, not faded out: dimming it made the
+   text unreadable and said the same thing the badge already says. The card
+   keeps full contrast; the spine goes grey, the background cools, and the
+   badge states it in words. */
+.card.off{background:var(--paper-2);border-style:dashed}
+.card.off::before{background:var(--ink-faint);opacity:1}
+.wf-meta{font-family:var(--sans);font-size:var(--t-tiny);color:var(--ink-soft);margin-top:8px}
+.wf-meta b{color:var(--ink-faint);font-weight:400}
+
+/* Controls ride the card's top line: a switch that shows the state it sets,
+   and one icon for the only other verb. "disable"/"enable" spelled out made
+   the reader work out which one they were looking at. */
+.wf-ctl{display:flex;align-items:center;gap:8px;margin-left:12px}
+.icon-btn{all:unset;cursor:pointer;width:28px;height:24px;border-radius:7px;display:grid;place-items:center;
+  border:1px solid var(--edge);color:var(--ink-soft);font-size:13px;transition:color .16s,border-color .16s}
+.icon-btn:hover{color:var(--ink);border-color:var(--ink)}
+.icon-btn.on{color:var(--accent);border-color:var(--accent)}
+.switch{all:unset;cursor:pointer;width:34px;height:19px;border-radius:999px;background:var(--edge);
+  position:relative;transition:background .18s}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;
+  background:var(--card);box-shadow:var(--shadow-1);transition:transform .18s}
+.switch[aria-checked="true"]{background:var(--ok)}
+.switch[aria-checked="true"]::after{transform:translateX(15px)}
+
+/* The file, edited as what it is: the mechanical half a small form, the
+   judgement half the formatted prose it becomes. Markdown syntax is an
+   implementation detail of the storage, not something to read past. */
+.wf-fields{display:grid;grid-template-columns:auto 1fr;gap:9px 12px;align-items:start;margin-top:16px}
+.wf-fields label{font-family:var(--sans);font-weight:600;font-size:var(--t-micro);letter-spacing:var(--track-caps);
+  text-transform:uppercase;color:var(--ink-faint);padding-top:10px;white-space:nowrap}
+.wf-fields input,.wf-fields textarea{width:100%;font-family:var(--sans);font-size:var(--t-small);
+  color:var(--ink);background:var(--card);border:1px solid var(--edge);border-radius:7px;padding:8px 11px;
+  transition:border-color .18s,box-shadow .18s}
+.wf-fields textarea{resize:vertical;min-height:58px;line-height:1.55}
+.wf-fields input:focus,.wf-fields textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.wf-pair{display:flex;gap:10px;align-items:center}
+.wf-pair input{width:72px;text-align:center}
+.wf-pair span{font-family:var(--sans);font-size:var(--t-tiny);color:var(--ink-faint)}
+.wf-kept{grid-column:2;font-family:var(--sans);font-size:var(--t-micro);color:var(--ink-faint)}
+.wf-note{font-family:var(--sans);font-size:var(--t-tiny);color:var(--warn);margin-bottom:14px}
+/* Confirming in the card, not in a browser dialog: the thing being deleted
+   stays on screen while you decide, which is the whole point of asking. */
+.wf-confirm{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;padding:12px 15px;
+  border-radius:9px;border-left:3px solid var(--accent);background:var(--accent-soft);
+  font-size:var(--t-small);line-height:1.5}
+.wf-confirm .fill{flex:1;min-width:200px}
+.wf-confirm button{padding:7px 13px}
+.icon-btn.danger:hover{color:var(--accent);border-color:var(--accent)}
+
+.wf-body{margin-top:14px;border:1px solid var(--edge);border-radius:9px;background:var(--card-2);
+  padding:16px 19px;font-size:var(--t-small);line-height:1.65;outline:none;
+  transition:border-color .18s,box-shadow .18s}
+.wf-body:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.wf-body h1{font-family:var(--serif);font-size:var(--t-lead);font-weight:600;margin:2px 0 10px}
+.wf-body h2{font-family:var(--sans);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;
+  color:var(--accent);margin:18px 0 7px}
+.wf-body h3{font-family:var(--serif);font-size:var(--t-body);font-weight:600;margin:14px 0 6px}
+.wf-body p{margin:8px 0}
+.wf-body ul{margin:8px 0;padding-left:20px}
+.wf-body li{margin:4px 0}
+.wf-body blockquote{margin:10px 0;padding-left:13px;border-left:2px solid var(--accent);
+  color:var(--ink-soft)}
+.wf-body table{border-collapse:collapse;width:100%;margin:10px 0}
+.wf-body th,.wf-body td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+.wf-body th{font-family:var(--sans);font-size:var(--t-micro);letter-spacing:var(--track-caps);
+  text-transform:uppercase;color:var(--ink-faint);font-weight:400}
+.wf-body code{font-family:var(--mono);font-size:.92em;background:var(--card);padding:1px 5px;border-radius:4px}
+.wf-body hr{border:0;border-top:1px solid var(--line);margin:16px 0}
+/* The file itself, edited as the file — frontmatter and prose together, since
+   the prose is where the judgement lives and no form could hold it. Given a
+   gutter and a ruled line so it reads as an editor rather than a markdown
+   dump: the numbers are what make a wall of text navigable, and they're how
+   you say "line 4" about a rule you're changing. */
+.wf-editor{display:flex;margin-top:14px;border:1px solid var(--edge);border-radius:9px;
+  background:var(--card-2);overflow:hidden;transition:border-color .18s,box-shadow .18s}
+.wf-editor:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.wf-gutter{flex:0 0 auto;padding:13px 10px 13px 14px;text-align:right;user-select:none;
+  font-family:var(--mono);font-size:var(--t-tiny);line-height:1.7;color:var(--ink-faint);
+  background:color-mix(in srgb, var(--ink) 4%, transparent);
+  border-right:1px solid var(--line);overflow:hidden;font-variant-numeric:tabular-nums}
+.wf-edit{flex:1;min-width:0;min-height:360px;resize:vertical;font-family:var(--mono);
+  font-size:var(--t-tiny);line-height:1.7;color:var(--ink);background:transparent;
+  border:0;padding:13px 15px;white-space:pre;overflow-x:auto;tab-size:2}
+.wf-edit:focus{outline:none}
+
+footer{margin-top:52px;border-top:1px solid var(--line);padding-top:16px;
+  font-family:var(--sans);font-size:var(--t-tiny);line-height:1.95;color:var(--ink-faint)}
+footer code{color:var(--accent)}
+.empty{text-align:center;color:var(--ink-faint);padding:52px 0;font-size:var(--t-body)}
+.section-label{font-family:var(--sans);font-size:var(--t-micro);letter-spacing:var(--track-caps);text-transform:uppercase;
+  color:var(--ink-faint);margin:30px 0 14px;display:flex;align-items:center;gap:12px}
+.section-label::after{content:"";flex:1;border-top:1px solid var(--line)}
+
+/* ---------- motion ---------- */
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes reveal{from{opacity:0}to{opacity:1}}
+#main.stagger .card{animation:rise .42s cubic-bezier(.22,.8,.3,1) both}
+#main.stagger .card:nth-child(1){animation-delay:.02s}
+#main.stagger .card:nth-child(2){animation-delay:.06s}
+#main.stagger .card:nth-child(3){animation-delay:.10s}
+#main.stagger .card:nth-child(4){animation-delay:.14s}
+#main.stagger .card:nth-child(5){animation-delay:.18s}
+#main.stagger .card:nth-child(n+6){animation-delay:.22s}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  button.working::before{display:none} /* a frozen ring reads as broken; the "…" text carries the state */
+}
