@@ -634,7 +634,6 @@
   <h3 class="kicker">AI Email Manager</h3>
   <div class="theme" role="group" aria-label="Colour theme">
     <button data-theme-set="light" title="Light" aria-pressed="false">☀</button>
-    <button data-theme-set="system" title="Match system" aria-pressed="true">◐</button>
     <button data-theme-set="dark" title="Dark" aria-pressed="false">☾</button>
   </div>
 </div>
@@ -1919,11 +1918,12 @@ poll();
 loadSetup(); // decides, once, whether a new install lands on the setup screen
 loadWorkflows(); // one request at startup so the tab shows a count, not a placeholder
 setInterval(poll, 1500);
-// ---------- theme: light / system / dark, remembered across reloads ----------
+// ---------- theme: light or dark, remembered across reloads ----------
+// The OS preference is where this *starts*, not a third mode you can sit in:
+// a fresh install opens in whatever the machine is set to, and the first click
+// on the switch turns that into an explicit choice that outlives the reload.
 function applyTheme(mode) {
-  const root = document.documentElement;
-  if (mode === 'system') root.removeAttribute('data-theme');
-  else root.setAttribute('data-theme', mode);
+  document.documentElement.setAttribute('data-theme', mode);
   localStorage.setItem('sweep-theme', mode);
   document.querySelectorAll('[data-theme-set]').forEach((b) =>
     b.setAttribute('aria-pressed', String(b.dataset.themeSet === mode)));
@@ -1932,7 +1932,11 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-theme-set]');
   if (b) applyTheme(b.dataset.themeSet);
 });
-applyTheme(localStorage.getItem('sweep-theme') || 'system');
+// anything else in storage is the old three-way switch's "system" — treat it as
+// unset and re-derive, rather than writing data-theme="system" onto the page
+const saved = localStorage.getItem('sweep-theme');
+applyTheme(saved === 'light' || saved === 'dark' ? saved
+  : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
 </script>
 </body>
 </html>
