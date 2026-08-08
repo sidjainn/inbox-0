@@ -114,6 +114,42 @@ function uniqueName(dir, name) {
   }
 }
 
+const mb = (n) => `${Math.round(n / 1048576)}MB`;
+
+// An upload off the wire, checked and decoded but not yet written anywhere.
+// Separating this from the write is what lets the compose route reject a file
+// that cannot be carried *before* it spends a CLI run composing the email that
+// was going to carry it.
+function decodeUpload(f) {
+  const buf = Buffer.from(typeof f?.data === 'string' ? f.data : '', 'base64');
+  if (!buf.length) throw Object.assign(new Error('that file is empty'), { code: 400 });
+  if (buf.length > ATTACH_MAX_BYTES) {
+    throw Object.assign(new Error(`too big — one file can be at most ${mb(ATTACH_MAX_BYTES)}`), { code: 413 });
+  }
+  return { name: f.name, type: f.type, buf };
+}
+
+function assertFits(existing, uploads) {
+  const total = existing.reduce((n, a) => n + a.size, 0) + uploads.reduce((n, u) => n + u.buf.length, 0);
+  if (total > ATTACH_MAX_TOTAL) {
+    throw Object.assign(new Error(`over the limit — ${mb(ATTACH_MAX_TOTAL)} of files per email`), { code: 413 });
+  }
+}
+
+// Writes uploads into the card's directory and returns the metadata to record.
+// Names are resolved one at a time against the directory as it fills, so two
+// files called shot.png in the same batch land as shot.png and shot (2).png.
+function saveAttachments(cardId, existing, uploads) {
+  assertFits(existing, uploads);
+  const dir = attachDir(cardId);
+  fs.mkdirSync(dir, { recursive: true });
+  return uploads.map((u) => {
+    const name = uniqueName(dir, safeName(u.name));
+    fs.writeFileSync(path.join(dir, name), u.buf);
+    return { name, type: safeType(u.type), size: u.buf.length, addedAt: new Date().toISOString() };
+  });
+}
+
 // Reads what the draft claims it has. Note `draft.attachments`, not
 // `card.attachments`: that one is the *incoming* mail's files, which a sweep
 // writes as {filename, mimeType} and the card links back to Gmail. These are
@@ -1321,7 +1357,7 @@ async function composeEmail(instruction) {
   throw new Error(`could not draft that — claude said: "${said}"`);
 }
 
-async function composeCard(instruction) {
+async function composeCard(instruction, uploads = []) {
   const d = await composeEmail(instruction);
   const to = (Array.isArray(d.to) ? d.to : []).filter(Boolean);
   const now = new Date().toISOString();
@@ -1348,6 +1384,15 @@ async function composeCard(instruction) {
     draft: { to, cc: Array.isArray(d.cc) ? d.cc : [], subject: d.subject, body: d.body },
     history: [{ ts: now, actor: 'claude:cli', event: 'card created', detail: `new email: ${instruction}` }],
   };
+  // Written only now, with an id to belong to: nothing reaches disk for a
+  // compose that never produced a card.
+  if (uploads.length) {
+    card.draft.attachments = saveAttachments(id, [], uploads);
+    card.history.push({
+      ts: now, actor: 'user:ui', event: 'attachment added',
+      detail: card.draft.attachments.map((a) => a.name).join(', '),
+    });
+  }
   saveCard(card);
   appendLog({ actor: 'claude:cli', event: 'card created', cardId: id, subject: card.subject, detail: `new email: ${instruction}` });
   return card;
@@ -1365,7 +1410,9 @@ function json(res, code, obj) {
 // still arriving. Without it a request could grow this string until the process
 // dies, and the one route that carries files is the one that makes that easy.
 const BODY_LIMIT = 1024 * 1024;
-const UPLOAD_LIMIT = Math.ceil(ATTACH_MAX_BYTES * 4 / 3) + 64 * 1024; // base64 + JSON envelope
+const b64Limit = (bytes) => Math.ceil(bytes * 4 / 3) + 64 * 1024; // base64 + JSON envelope
+const UPLOAD_LIMIT = b64Limit(ATTACH_MAX_BYTES);  // one file onto an existing card
+const COMPOSE_LIMIT = b64Limit(ATTACH_MAX_TOTAL); // an instruction and everything attached to it
 
 function readBody(req, limit = BODY_LIMIT) {
   return new Promise((resolve, reject) => {
@@ -1828,11 +1875,35 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/compose') {
-    const { instruction } = await readBody(req).catch(() => ({}));
-    if (!instruction || !instruction.trim()) return json(res, 400, { error: 'empty instruction' });
+    let body;
     try {
-      appendLog({ actor: 'user:ui', event: 'compose requested', detail: instruction.trim() });
-      const card = await composeCard(instruction.trim());
+      body = await readBody(req, COMPOSE_LIMIT);
+    } catch (e) {
+      if (!e.tooLarge) return json(res, 400, { error: 'could not read that' });
+      res.writeHead(413, { 'Content-Type': 'application/json', Connection: 'close' });
+      res.end(JSON.stringify({ error: `over the limit — ${mb(ATTACH_MAX_TOTAL)} of files per email` }));
+      res.on('finish', () => req.destroy());
+      return;
+    }
+    const instruction = body.instruction;
+    if (!instruction || !instruction.trim()) return json(res, 400, { error: 'empty instruction' });
+
+    // Files ride in with the instruction rather than being staged first: there
+    // is no card to own them until the CLI has run, and a staging directory
+    // would then need collecting every time someone attached a screenshot and
+    // changed their mind. Checked here, written on the far side of the compose.
+    let uploads;
+    try {
+      uploads = (Array.isArray(body.files) ? body.files : []).map(decodeUpload);
+      assertFits([], uploads);
+    } catch (e) {
+      return json(res, e.code || 400, { error: e.message });
+    }
+
+    try {
+      const said = uploads.length ? `${instruction.trim()} (+${uploads.length} attachment(s))` : instruction.trim();
+      appendLog({ actor: 'user:ui', event: 'compose requested', detail: said });
+      const card = await composeCard(instruction.trim(), uploads);
       json(res, 200, { ok: true, card });
     } catch (e) {
       appendLog({ actor: 'server', event: 'compose failed', detail: String(e.message || e) });
@@ -1930,31 +2001,21 @@ const server = http.createServer(async (req, res) => {
       // say the limit, then close: the rest of the upload is still coming and
       // there is no point reading it to the end just to throw it away
       res.writeHead(413, { 'Content-Type': 'application/json', Connection: 'close' });
-      res.end(JSON.stringify({ error: `too big — one file can be at most ${Math.round(ATTACH_MAX_BYTES / 1048576)}MB` }));
+      res.end(JSON.stringify({ error: `too big — one file can be at most ${mb(ATTACH_MAX_BYTES)}` }));
       res.on('finish', () => req.destroy());
       return;
     }
     if (typeof body.data !== 'string' || !body.data) return json(res, 400, { error: 'no file data' });
 
-    const data = Buffer.from(body.data, 'base64');
-    if (!data.length) return json(res, 400, { error: 'that file is empty' });
-    if (data.length > ATTACH_MAX_BYTES) {
-      return json(res, 413, { error: `too big — one file can be at most ${Math.round(ATTACH_MAX_BYTES / 1048576)}MB` });
+    const existing = card.draft.attachments || [];
+    let saved;
+    try {
+      saved = saveAttachments(card.id, existing, [decodeUpload(body)]);
+    } catch (e) {
+      return json(res, e.code || 400, { error: e.message });
     }
-    const already = (card.draft.attachments || []).reduce((n, a) => n + a.size, 0);
-    if (already + data.length > ATTACH_MAX_TOTAL) {
-      return json(res, 413, { error: `over the limit — ${Math.round(ATTACH_MAX_TOTAL / 1048576)}MB of files per email` });
-    }
-
-    const dir = attachDir(card.id);
-    fs.mkdirSync(dir, { recursive: true });
-    const name = uniqueName(dir, safeName(body.name));
-    fs.writeFileSync(path.join(dir, name), data);
-    card.draft.attachments = [
-      ...(card.draft.attachments || []),
-      { name, type: safeType(body.type), size: data.length, addedAt: new Date().toISOString() },
-    ];
-    touch(card, 'user:ui', 'attachment added', `${name} (${data.length} bytes)`);
+    card.draft.attachments = [...existing, ...saved];
+    touch(card, 'user:ui', 'attachment added', `${saved[0].name} (${saved[0].size} bytes)`);
     return json(res, 200, { ok: true, card });
   }
 
