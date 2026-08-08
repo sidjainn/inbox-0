@@ -1079,6 +1079,60 @@ document.addEventListener('paste', (e) => {
   }
 });
 
+// Dropping a file on a page navigates to it: the app is replaced by the PDF,
+// which is a worse outcome than nothing happening. So every drop carrying
+// files is swallowed and then aimed — onto a pending card it attaches to that
+// card's draft, anywhere else it stages on the compose box, which is the only
+// other thing a file can mean here. The target highlights, so which of the two
+// is about to happen is never a guess.
+let dropTarget = null;
+let dragging = false;
+
+function dropZone(e) {
+  const card = e.target.closest?.('article.card');
+  if (card?.querySelector('.draft .body[contenteditable="true"]')) return card;
+  const row = $('#compose');
+  return row.hidden ? null : row; // the side tabs have nothing to attach to
+}
+
+function markDrop(el) {
+  if (dropTarget === el) return;
+  dropTarget?.classList.remove('dropping');
+  dropTarget = el;
+  dropTarget?.classList.add('dropping');
+}
+
+// Only file drags. Dragging selected text into the tweak box still behaves the
+// way it does in any other text field.
+const dragHasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+
+document.addEventListener('dragover', (e) => {
+  if (!dragHasFiles(e)) return;
+  e.preventDefault(); // without this the drop event never fires
+  dragging = true;    // hold the repaint: the list must not reshuffle under the cursor
+  markDrop(dropZone(e));
+});
+
+document.addEventListener('dragleave', (e) => {
+  if (e.relatedTarget) return; // still somewhere inside the page
+  dragging = false;
+  markDrop(null);
+});
+
+document.addEventListener('dragend', () => { dragging = false; markDrop(null); });
+
+document.addEventListener('drop', (e) => {
+  if (!dragHasFiles(e)) return;
+  e.preventDefault();
+  dragging = false;
+  const zone = dropZone(e);
+  markDrop(null);
+  const files = [...(e.dataTransfer?.files || [])];
+  if (!zone || !files.length) return;
+  if (zone.id === 'compose') return stageComposeFiles(files);
+  attach(zone.querySelector('.draft .body[data-card]').dataset.card, files);
+});
+
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches('[data-tweak-input]')) tweak(e.target.dataset.tweakInput);
   if (e.key === 'Enter' && e.target.id === 'compose-input') compose();
@@ -1136,6 +1190,7 @@ async function poll(force) {
     const ae = document.activeElement;
     if (ae && (ae.isContentEditable || ae.matches?.('[data-tweak-input], input.recip, [data-wf-tweak-input], #wf-name, .wf-edit, [data-wf-field]'))) return;
     if (document.querySelector('.tweak.busy')) return;
+    if (dragging) return; // a file is mid-flight over the list; don't move it
   }
   // the setup screen changes without anything being clicked — a job finishing, a
   // connector check coming back — so follow it while it's open or working
