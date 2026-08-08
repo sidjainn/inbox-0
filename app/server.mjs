@@ -80,6 +80,56 @@ function saveCard(card) {
   fs.writeFileSync(cardFile(card.id), JSON.stringify(card, null, 2) + '\n');
 }
 
+// ---------- attachments ----------
+// The bytes live beside the cards, not inside them: /api/state re-reads and
+// re-serialises every card file every 1.5s, and a base64 screenshot in the JSON
+// would ride along on each poll. The card keeps the metadata, the directory
+// keeps the file, and the name is the join between them.
+
+const ATTACH = path.join(STATE, 'attachments');
+const ATTACH_MAX_BYTES = 10 * 1024 * 1024; // one file
+const ATTACH_MAX_TOTAL = 15 * 1024 * 1024; // everything on one card
+// Gmail rejects a message over 25MB *encoded*, and base64 adds a third, so 15MB
+// of files is about 20MB on the wire — under the ceiling with room for the body.
+
+function attachDir(id) {
+  return path.join(ATTACH, `card-${String(id).padStart(2, '0')}`);
+}
+
+// The name arrives from a browser file picker, so it is attacker-shaped in the
+// same way any upload is: take the basename, drop what a filename may not hold,
+// and never let it address anything but its own card's directory.
+function safeName(name) {
+  const base = path.basename(String(name || '')).replace(/[/\\:*?"<>|\x00-\x1f]/g, '').trim();
+  return base.slice(0, 120) || 'attachment';
+}
+
+function uniqueName(dir, name) {
+  if (!fs.existsSync(path.join(dir, name))) return name;
+  const ext = path.extname(name);
+  const stem = name.slice(0, name.length - ext.length);
+  for (let n = 2; ; n += 1) {
+    const candidate = `${stem} (${n})${ext}`;
+    if (!fs.existsSync(path.join(dir, candidate))) return candidate;
+  }
+}
+
+// Reads what the draft claims it has. Note `draft.attachments`, not
+// `card.attachments`: that one is the *incoming* mail's files, which a sweep
+// writes as {filename, mimeType} and the card links back to Gmail. These are
+// the ones going the other way, and they hang off the draft that will carry
+// them. A missing file is raised rather than skipped — sending an email that
+// silently lost its attachment is worse than not sending it, because nothing
+// downstream ever says so.
+function cardAttachments(card) {
+  const dir = attachDir(card.id);
+  return (card.draft?.attachments || []).map((a) => {
+    const p = path.join(dir, a.name);
+    if (!fs.existsSync(p)) throw new Error(`attachment "${a.name}" is missing from state/attachments`);
+    return { name: a.name, type: a.type, data: fs.readFileSync(p) };
+  });
+}
+
 const CLEARED_STATUSES = new Set(['sent', 'done', 'skipped', 'archived']);
 
 function touch(card, actor, event, detail) {
@@ -160,8 +210,33 @@ function smtpScript(script) {
 // otherwise reading the draft teaches them the wrong thing about the button.
 // SMTP's dot-stuffing is *not* applied here — that belongs to the transport,
 // and an IMAP literal must carry the message unescaped.
-function buildMime({ user, fromName, to, cc = [], subject, body, inReplyTo, references }) {
+// A media type we are willing to put in a header. Anything else becomes
+// octet-stream — the browser's guess is not worth a malformed Content-Type.
+function safeType(type) {
+  return /^[\w.+-]+\/[\w.+-]+$/.test(type || '') ? type : 'application/octet-stream';
+}
+
+// Non-ASCII filenames go out as RFC 2231, which is the one encoding for a
+// *parameter*: RFC 2047's =?UTF-8?B?…?= is for header bodies and is not legal
+// here, however many clients accept it anyway.
+function filenameParams(name) {
+  if (!/[^\x20-\x7e]/.test(name)) return `filename="${name.replace(/"/g, '')}"`;
+  return `filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
+function attachmentPart(a) {
+  const lines = (a.data.toString('base64').match(/.{1,76}/g) || []).join('\r\n');
   return [
+    `Content-Type: ${safeType(a.type)}`,
+    'Content-Transfer-Encoding: base64',
+    `Content-Disposition: attachment; ${filenameParams(a.name)}`,
+    '',
+    lines,
+  ];
+}
+
+function buildMime({ user, fromName, to, cc = [], subject, body, inReplyTo, references, attachments = [] }) {
+  const headers = [
     `From: ${formatFrom(user, fromName)}`,
     `To: ${to.join(', ')}`,
     cc.length ? `Cc: ${cc.join(', ')}` : null,
@@ -172,19 +247,42 @@ function buildMime({ user, fromName, to, cc = [], subject, body, inReplyTo, refe
     inReplyTo ? `In-Reply-To: ${inReplyTo}` : null,
     inReplyTo ? `References: ${[references, inReplyTo].filter(Boolean).join(' ')}` : null,
     'MIME-Version: 1.0',
-    'Content-Type: text/plain; charset=utf-8',
-    'Content-Transfer-Encoding: 8bit',
-    '',
-    body,
-  ]
+  ];
+
+  // A message with nothing attached stays exactly the single-part text/plain it
+  // has always been — the common case does not pay for the feature, and a plain
+  // reply's bytes are unchanged by this.
+  let rest;
+  if (!attachments.length) {
+    rest = ['Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: 8bit', '', body];
+  } else {
+    // The boundary must not occur in any part. Random, and prefixed with
+    // something base64's alphabet cannot produce, so it can't collide with the
+    // encoded files either.
+    const b = `=_sweep_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+    rest = [
+      `Content-Type: multipart/mixed; boundary="${b}"`,
+      '',
+      `--${b}`,
+      'Content-Type: text/plain; charset=utf-8',
+      'Content-Transfer-Encoding: 8bit',
+      '',
+      body,
+      ...attachments.flatMap((a) => [`--${b}`, ...attachmentPart(a)]),
+      `--${b}--`,
+      '',
+    ];
+  }
+
+  return [...headers, ...rest]
     .filter((l) => l !== null)
     .join('\r\n')
     .replace(/\r?\n/g, '\r\n');
 }
 
-function smtpSend({ user, pass, fromName, to, cc = [], subject, body, inReplyTo, references }) {
+function smtpSend({ user, pass, fromName, to, cc = [], subject, body, inReplyTo, references, attachments = [] }) {
   const rcpts = [...to, ...cc];
-  const msg = buildMime({ user, fromName, to, cc, subject, body, inReplyTo, references })
+  const msg = buildMime({ user, fromName, to, cc, subject, body, inReplyTo, references, attachments })
     .replace(/^\./gm, '..');
 
   return smtpScript([
@@ -1262,10 +1360,28 @@ function json(res, code, obj) {
   res.end(JSON.stringify(obj));
 }
 
-function readBody(req) {
+// `limit` is on the raw request, not on what it parses to: an upload arrives
+// base64'd inside JSON, so the ceiling has to be enforced while the bytes are
+// still arriving. Without it a request could grow this string until the process
+// dies, and the one route that carries files is the one that makes that easy.
+const BODY_LIMIT = 1024 * 1024;
+const UPLOAD_LIMIT = Math.ceil(ATTACH_MAX_BYTES * 4 / 3) + 64 * 1024; // base64 + JSON envelope
+
+function readBody(req, limit = BODY_LIMIT) {
   return new Promise((resolve, reject) => {
     let data = '';
-    req.on('data', (c) => (data += c));
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      // Pause rather than destroy: killing the socket here loses the response
+      // with it, and the caller is left with a network error where it should
+      // have been told what the limit was. The route answers, then hangs up.
+      if (size > limit) {
+        req.pause();
+        return reject(Object.assign(new Error('request body too large'), { tooLarge: true }));
+      }
+      data += c;
+    });
     req.on('end', () => {
       try {
         resolve(data ? JSON.parse(data) : {});
@@ -1602,6 +1718,9 @@ const server = http.createServer(async (req, res) => {
             return null;
           });
         }
+        // read before dialing: a file that vanished under the card should stop
+        // the send, not truncate it
+        const files = cardAttachments(card);
         await smtpSend({
           user: env.GMAIL_USER,
           pass,
@@ -1612,9 +1731,11 @@ const server = http.createServer(async (req, res) => {
           body: card.draft.body,
           inReplyTo: hdrs?.messageId,
           references: hdrs?.references,
+          attachments: files,
         });
         card.status = 'sent';
-        touch(card, 'user:ui', 'sent', `to ${card.draft.to.join(', ')}${hdrs ? ' (threaded)' : ' (new thread — no Message-ID found)'}`);
+        const withFiles = files.length ? ` with ${files.length} attachment(s): ${files.map((f) => f.name).join(', ')}` : '';
+        touch(card, 'user:ui', 'sent', `to ${card.draft.to.join(', ')}${withFiles}${hdrs ? ' (threaded)' : ' (new thread — no Message-ID found)'}`);
       } else if (action === 'gmail_draft') {
         // The Send button without the sending: same bytes, same threading, left
         // in Gmail for the user to read, edit and send there. Nothing leaves the
@@ -1649,6 +1770,7 @@ const server = http.createServer(async (req, res) => {
             body: card.draft.body,
             inReplyTo: hdrs?.messageId,
             references: hdrs?.references,
+            attachments: cardAttachments(card),
           }),
         });
         // where it landed, not where it was aimed
@@ -1787,6 +1909,88 @@ const server = http.createServer(async (req, res) => {
       touch(card, 'user:ui', 'draft edited inline', changed.join(', '));
     }
     return json(res, 200, { ok: true });
+  }
+
+  // ---------- attachments ----------
+  // Attaching is only ever the user's act: nothing here is reachable by a sweep
+  // or by the CLI, and a card that has already been sent or cleared cannot grow
+  // a file — the record of what went out has to stay what went out.
+
+  const attachMatch = url.pathname.match(/^\/api\/card\/(\d+)\/attach$/);
+  if (req.method === 'POST' && attachMatch) {
+    const card = readCard(Number(attachMatch[1]));
+    if (!card || !card.draft) return json(res, 404, { error: 'no such draft' });
+    if (card.status !== 'pending') return json(res, 400, { error: 'card is already cleared' });
+
+    let body;
+    try {
+      body = await readBody(req, UPLOAD_LIMIT);
+    } catch (e) {
+      if (!e.tooLarge) return json(res, 400, { error: 'could not read the upload' });
+      // say the limit, then close: the rest of the upload is still coming and
+      // there is no point reading it to the end just to throw it away
+      res.writeHead(413, { 'Content-Type': 'application/json', Connection: 'close' });
+      res.end(JSON.stringify({ error: `too big — one file can be at most ${Math.round(ATTACH_MAX_BYTES / 1048576)}MB` }));
+      res.on('finish', () => req.destroy());
+      return;
+    }
+    if (typeof body.data !== 'string' || !body.data) return json(res, 400, { error: 'no file data' });
+
+    const data = Buffer.from(body.data, 'base64');
+    if (!data.length) return json(res, 400, { error: 'that file is empty' });
+    if (data.length > ATTACH_MAX_BYTES) {
+      return json(res, 413, { error: `too big — one file can be at most ${Math.round(ATTACH_MAX_BYTES / 1048576)}MB` });
+    }
+    const already = (card.draft.attachments || []).reduce((n, a) => n + a.size, 0);
+    if (already + data.length > ATTACH_MAX_TOTAL) {
+      return json(res, 413, { error: `over the limit — ${Math.round(ATTACH_MAX_TOTAL / 1048576)}MB of files per email` });
+    }
+
+    const dir = attachDir(card.id);
+    fs.mkdirSync(dir, { recursive: true });
+    const name = uniqueName(dir, safeName(body.name));
+    fs.writeFileSync(path.join(dir, name), data);
+    card.draft.attachments = [
+      ...(card.draft.attachments || []),
+      { name, type: safeType(body.type), size: data.length, addedAt: new Date().toISOString() },
+    ];
+    touch(card, 'user:ui', 'attachment added', `${name} (${data.length} bytes)`);
+    return json(res, 200, { ok: true, card });
+  }
+
+  const attachRmMatch = url.pathname.match(/^\/api\/card\/(\d+)\/attach\/remove$/);
+  if (req.method === 'POST' && attachRmMatch) {
+    const card = readCard(Number(attachRmMatch[1]));
+    if (!card || !card.draft) return json(res, 404, { error: 'no such draft' });
+    const { name } = await readBody(req).catch(() => ({}));
+    const hit = (card.draft.attachments || []).find((a) => a.name === name);
+    if (!hit) return json(res, 404, { error: 'no such attachment' });
+    fs.rmSync(path.join(attachDir(card.id), hit.name), { force: true });
+    card.draft.attachments = card.draft.attachments.filter((a) => a !== hit);
+    if (!card.draft.attachments.length) delete card.draft.attachments;
+    touch(card, 'user:ui', 'attachment removed', hit.name);
+    return json(res, 200, { ok: true, card });
+  }
+
+  // Serving it back is how the user checks they attached the right screenshot.
+  // The name is matched against the card's own list rather than joined onto a
+  // path, so nothing outside that card's directory is addressable, and only an
+  // image is allowed to render in the page's own origin.
+  const attachGetMatch = url.pathname.match(/^\/api\/card\/(\d+)\/attach\/(.+)$/);
+  if (req.method === 'GET' && attachGetMatch) {
+    const card = readCard(Number(attachGetMatch[1]));
+    const want = decodeURIComponent(attachGetMatch[2]);
+    const hit = (card?.draft?.attachments || []).find((a) => a.name === want);
+    const p = hit && path.join(attachDir(card.id), hit.name);
+    if (!hit || !fs.existsSync(p)) return json(res, 404, { error: 'no such attachment' });
+    res.writeHead(200, {
+      'Content-Type': hit.type,
+      'Content-Length': hit.size,
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Disposition': `${hit.type.startsWith('image/') ? 'inline' : 'attachment'}; ${filenameParams(hit.name)}`,
+    });
+    res.end(fs.readFileSync(p));
+    return;
   }
 
   json(res, 404, { error: 'not found' });
