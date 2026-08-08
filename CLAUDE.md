@@ -12,6 +12,7 @@ Claude-native inbox app. Claude does the reading/triage/drafting and mutates sta
 | `context/me.md` | Who the user is, what they're building, track record, standing positions |
 | `context/people.md` | Per-correspondent register and open threads |
 | `state/cards/card-NN.json` | One card per file — the source of truth the UI renders |
+| `state/attachments/card-NN/` | Files the user attached to that card's draft — the bytes; the card's `draft.attachments` holds the metadata |
 | `state/sweep.json`, `state/log.jsonl` | Sweep metadata; append-only audit log (`{ts, actor, event, …}`, actors `claude`/`user:ui`/`server`/`prune`) |
 | `state/setup.json` | What the setup screen has checked and armed — connector probe result, sending check, daily schedule, dismissal |
 | `app/server.mjs` | UI on :4177, card actions, SMTP send, IMAP archive + reply-threading lookup, the setup checks and the daily timer |
@@ -81,6 +82,7 @@ Then log it and tell them which file it landed in. The sweep reads all four ever
 
 - **Claude NEVER sends email.** Sending happens only via the server's Send button (a user click) or by the user in Gmail. `create_draft` and label changes are the only Gmail writes.
 - Never edit a card the user is mid-editing without saying so; on conflict, the user's inline edit wins. Never resurrect a card they cleared.
+- `draft.attachments` is the user's — only the UI puts files there. Carry it through any rewrite of a draft rather than replacing the draft wholesale, or the mail goes out without the screenshot it was written around. Not to be confused with `card.attachments`, which is the *incoming* mail's files as a sweep found them.
 - Never write credentials, account numbers, passwords or API tokens into any state, context or workflow file.
 - Log everything you do to state — one line per mutation.
 - Two sweeps can run on the same day (9am task + a manual one). Re-read `state/cards/` immediately before writing, allocate ids from the current highest, and dedup by `threadId`.
