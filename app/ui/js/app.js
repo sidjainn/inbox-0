@@ -4,7 +4,7 @@
 
 import { esc, ago, whenAgo, gutterFor } from './format.js';
 import { FM_FIELDS, splitFile, fmSet, fmKeys, mdToHtml, htmlToMd } from './markdown.js';
-import { cardHtml, openThreads } from './card.js';
+import { cardHtml, openThreads, attachIcon, fmtBytes } from './card.js';
 
 const $ = (s, el) => (el || document).querySelector(s);
 let lastPayload = '';
@@ -747,6 +747,7 @@ function render(state) {
   // these three are the app's own furniture, not the mail: the compose box and
   // the card list have nothing to say on any of them
   $('#compose').hidden = SIDE_TABS.includes(activeTab);
+  $('#compose-files').hidden = $('#compose').hidden;
   if (activeTab === 'setup') { $('#main').innerHTML = setupHtml(); return; }
   if (activeTab === 'memory') { renderMemory(); return; }
   if (activeTab === 'workflows') { renderWorkflows(); return; }
@@ -821,7 +822,8 @@ async function tweak(id) {
 // server has exactly one body reader and one content type, and a screenshot is
 // not worth a second of each. The ceiling is the server's — repeated here only
 // so a 40MB video fails in the picker instead of after the upload.
-const ATTACH_MAX_BYTES = 10 * 1048576;
+const ATTACH_MAX_BYTES = 10 * 1048576;   // one file
+const ATTACH_TOTAL_BYTES = 15 * 1048576; // everything on one email
 
 function fileBase64(file) {
   return new Promise((resolve, reject) => {
@@ -871,6 +873,41 @@ async function detach(id, name) {
   poll(true);
 }
 
+// Files staged against a compose that hasn't happened yet. They stay here, in
+// the page, until the instruction is sent: there is no card to own them and no
+// id to file them under, so nothing is uploaded and nothing has to be collected
+// if the user changes their mind. Closing the tab is the cleanup.
+let composeFiles = [];
+
+function renderComposeFiles() {
+  const box = $('#compose-files');
+  box.innerHTML = composeFiles.map((f, i) => `
+    <span class="chip">
+      <span>${attachIcon(f.type)} ${esc(f.name)}</span>
+      <span class="size">${fmtBytes(f.size)}</span>
+      <button class="drop" data-compose-rm="${i}" title="remove ${esc(f.name)}">×</button>
+    </span>`).join('');
+}
+
+// Same two limits the server enforces, checked here so an oversized file is
+// refused at the picker rather than after it has been read and base64'd.
+function stageComposeFiles(files) {
+  const err = $('#compose-err');
+  err.textContent = '';
+  for (const f of files) {
+    if (f.size > ATTACH_MAX_BYTES) {
+      err.textContent = `✕ ${f.name} is ${(f.size / 1048576).toFixed(1)}MB — 10MB is the limit`;
+      continue;
+    }
+    if (composeFiles.reduce((n, x) => n + x.size, 0) + f.size > ATTACH_TOTAL_BYTES) {
+      err.textContent = '✕ over the limit — 15MB of files per email';
+      break;
+    }
+    composeFiles.push(f);
+  }
+  renderComposeFiles();
+}
+
 async function compose() {
   const row = $('#compose');
   const input = $('#compose-input');
@@ -882,9 +919,15 @@ async function compose() {
   btn.classList.add('working');
   btn.textContent = 'composing…';
   err.textContent = '';
+  // the files go up with the instruction, in one request — the server writes
+  // them only once the card that owns them has an id
+  const files = [];
+  for (const f of composeFiles) {
+    files.push({ name: f.name, type: f.type, data: await fileBase64(f) });
+  }
   const r = await fetch('/api/compose', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ instruction }),
+    body: JSON.stringify({ instruction, files }),
   }).catch(() => null);
   const out = r ? await r.json().catch(() => ({})) : {};
   row.classList.remove('busy');
@@ -892,6 +935,8 @@ async function compose() {
   btn.textContent = 'compose';
   if (!r || !r.ok) { err.textContent = '✕ ' + (out.error || 'compose failed'); return; }
   input.value = '';
+  composeFiles = [];
+  renderComposeFiles();
   activeTab = 'todo'; // the new card lands in To do
   poll(true);
   // the card is prepended by date (now), so it renders at the top
@@ -995,6 +1040,11 @@ document.addEventListener('click', (e) => {
   if (btn) return act(btn.dataset.card, btn.dataset.act, btn);
   const rmAttach = e.target.closest('button[data-attach-rm]');
   if (rmAttach) return detach(rmAttach.dataset.attachRm, rmAttach.dataset.name);
+  const rmStaged = e.target.closest('button[data-compose-rm]');
+  if (rmStaged) {
+    composeFiles.splice(Number(rmStaged.dataset.composeRm), 1);
+    return renderComposeFiles();
+  }
   const tw = e.target.closest('button[data-tweak]');
   if (tw) tweak(tw.dataset.tweak);
 });
@@ -1006,14 +1056,27 @@ document.addEventListener('click', (e) => {
 document.addEventListener('change', (e) => {
   const picker = e.target.closest?.('input[data-attach]');
   if (picker?.files?.length) attach(picker.dataset.attach, [...picker.files]);
+  if (e.target.id === 'compose-file' && e.target.files.length) {
+    stageComposeFiles([...e.target.files]);
+    e.target.value = ''; // so picking the same file twice still fires a change
+  }
 });
 
 document.addEventListener('paste', (e) => {
-  const body = e.target.closest?.('.draft .body[contenteditable="true"]');
   const files = [...(e.clipboardData?.files || [])];
-  if (!body || !files.length) return;
-  e.preventDefault();
-  attach(body.dataset.card, files);
+  if (!files.length) return;
+  // On a draft the file uploads straight onto that card; on the compose box it
+  // waits for the instruction. Either way the paste is swallowed, or the image
+  // also lands in the field as a data: URL.
+  const body = e.target.closest?.('.draft .body[contenteditable="true"]');
+  if (body) {
+    e.preventDefault();
+    return attach(body.dataset.card, files);
+  }
+  if (e.target.id === 'compose-input') {
+    e.preventDefault();
+    stageComposeFiles(files);
+  }
 });
 
 document.addEventListener('keydown', (e) => {

@@ -239,7 +239,20 @@ header{padding-bottom:0;margin-bottom:0}
 #compose input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 #compose input::placeholder{color:var(--ink-faint)}
 #compose button{white-space:nowrap}
-#compose.busy input,#compose.busy button{opacity:.5;pointer-events:none}
+#compose.busy input,#compose.busy button,#compose.busy label{opacity:.5;pointer-events:none}
+/* the paperclip sits in the row, the staged files sit under it — chips there
+   would push the input around every time one was added */
+#compose-attach{display:flex;align-items:center;padding:0 11px;cursor:pointer;border:1px solid var(--edge);
+  border-radius:8px;background:var(--card);font-size:var(--t-small);transition:border-color .18s}
+#compose-attach:hover{border-color:var(--accent)}
+#compose-attach input{display:none}
+#compose-files{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 2px}
+#compose-files:empty,#compose-files[hidden]{display:none} /* as above: display:flex would beat [hidden] */
+#compose-files .chip{background:var(--card);padding-right:6px}
+#compose-files .chip .size{color:var(--ink-faint);font-family:var(--mono);font-size:var(--t-micro)}
+#compose-files .chip .drop{border:0;background:none;padding:0 3px;line-height:1;color:var(--ink-faint);
+  font-size:var(--t-small);cursor:pointer;transition:color .18s}
+#compose-files .chip .drop:hover{color:var(--accent)}
 #compose-err{font-family:var(--sans);font-size:var(--t-tiny);color:var(--accent);min-height:15px}
 
 /* ---------- tabs ----------

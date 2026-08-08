@@ -34,7 +34,7 @@ function gmailLink(threadId) {
   return `https://mail.google.com/mail/u/0/#all/${threadId}`;
 }
 
-function attachIcon(mime) {
+export function attachIcon(mime) {
   if (/pdf/.test(mime)) return '📄';
   if (/calendar|ics/.test(mime)) return '📅';
   if (/image/.test(mime)) return '🖼️';
@@ -42,7 +42,7 @@ function attachIcon(mime) {
   return '📎';
 }
 
-const fmtBytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+export const fmtBytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 // The files going *out* on this draft — the mirror of the .attach row above,
 // which is the incoming mail's. These ones exist on this machine and nowhere
