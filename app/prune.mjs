@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const CARDS = path.join(ROOT, 'state', 'cards');
+const ATTACH = path.join(ROOT, 'state', 'attachments');
 const HISTORY = path.join(ROOT, 'context', '.history');
 const LOG = path.join(ROOT, 'state', 'log.jsonl');
 const DAYS = Number(process.env.PRUNE_DAYS || 7);
@@ -32,9 +33,15 @@ for (const f of fs.readdirSync(CARDS).filter((f) => /^card-\d+\.json$/.test(f)))
   const clearedAt = clearedAtOf(card);
   if (new Date(clearedAt).getTime() > cutoff) continue; // still within retention
   fs.unlinkSync(p);
+  // The files the user attached go with the card. Named off the card file
+  // rather than re-derived from the id, so the two can't disagree about
+  // padding and leave the bytes behind with nothing pointing at them.
+  const files = card.draft?.attachments?.length || 0;
+  fs.rmSync(path.join(ATTACH, f.replace(/\.json$/, '')), { recursive: true, force: true });
   fs.appendFileSync(LOG, JSON.stringify({
     ts: new Date().toISOString(), actor: 'prune', event: 'pruned cleared card',
-    cardId: card.id, detail: `status ${card.status}, cleared ${clearedAt}, older than ${DAYS}d`,
+    cardId: card.id,
+    detail: `status ${card.status}, cleared ${clearedAt}, older than ${DAYS}d${files ? ` (+${files} attachment(s))` : ''}`,
   }) + '\n');
   pruned += 1;
 }
