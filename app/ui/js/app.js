@@ -816,6 +816,61 @@ async function tweak(id) {
   poll(true); // force repaint — the tweak input still holds focus, which blocks a normal poll
 }
 
+// ---------- attachments on a draft ----------
+// Files ride up base64'd inside JSON rather than as multipart/form-data: the
+// server has exactly one body reader and one content type, and a screenshot is
+// not worth a second of each. The ceiling is the server's — repeated here only
+// so a 40MB video fails in the picker instead of after the upload.
+const ATTACH_MAX_BYTES = 10 * 1048576;
+
+function fileBase64(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result).split(',')[1] || '');
+    fr.onerror = () => reject(fr.error || new Error('could not read that file'));
+    fr.readAsDataURL(file);
+  });
+}
+
+async function attach(id, files) {
+  const err = document.querySelector(`[data-err="${id}"]`);
+  if (err) err.textContent = '';
+  for (const file of files) {
+    if (file.size > ATTACH_MAX_BYTES) {
+      if (err) err.textContent = `✕ ${file.name} is ${(file.size / 1048576).toFixed(1)}MB — 10MB is the limit`;
+      continue;
+    }
+    let r;
+    try {
+      r = await fetch(`/api/card/${id}/attach`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: file.name, type: file.type, data: await fileBase64(file) }),
+      });
+    } catch { r = null; }
+    const out = r ? await r.json().catch(() => ({})) : {};
+    // stop at the first failure — the rest of a batch will hit the same limit
+    if (!r || !r.ok) {
+      if (err) err.textContent = '✕ ' + (out.error || 'could not attach that');
+      break;
+    }
+  }
+  poll(true);
+}
+
+async function detach(id, name) {
+  const r = await fetch(`/api/card/${id}/attach/remove`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok) {
+    const err = document.querySelector(`[data-err="${id}"]`);
+    if (err) err.textContent = '✕ ' + (out.error || 'could not remove that');
+    return;
+  }
+  poll(true);
+}
+
 async function compose() {
   const row = $('#compose');
   const input = $('#compose-input');
@@ -938,8 +993,27 @@ document.addEventListener('click', (e) => {
   if (wfToggle) return saveWorkflow(wfToggle.dataset.wfToggle, { enabled: wfToggle.dataset.enabled !== 'true' });
   const btn = e.target.closest('button[data-act]');
   if (btn) return act(btn.dataset.card, btn.dataset.act, btn);
+  const rmAttach = e.target.closest('button[data-attach-rm]');
+  if (rmAttach) return detach(rmAttach.dataset.attachRm, rmAttach.dataset.name);
   const tw = e.target.closest('button[data-tweak]');
   if (tw) tweak(tw.dataset.tweak);
+});
+
+// The file picker, and the way a screenshot actually gets attached: pasted
+// straight into the draft. The paste is swallowed rather than allowed through —
+// left alone the image also lands in the contenteditable as a data: URL, which
+// the next focusout would save into the body as text.
+document.addEventListener('change', (e) => {
+  const picker = e.target.closest?.('input[data-attach]');
+  if (picker?.files?.length) attach(picker.dataset.attach, [...picker.files]);
+});
+
+document.addEventListener('paste', (e) => {
+  const body = e.target.closest?.('.draft .body[contenteditable="true"]');
+  const files = [...(e.clipboardData?.files || [])];
+  if (!body || !files.length) return;
+  e.preventDefault();
+  attach(body.dataset.card, files);
 });
 
 document.addEventListener('keydown', (e) => {
