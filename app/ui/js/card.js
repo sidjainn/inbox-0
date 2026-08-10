@@ -34,12 +34,35 @@ function gmailLink(threadId) {
   return `https://mail.google.com/mail/u/0/#all/${threadId}`;
 }
 
-function attachIcon(mime) {
+export function attachIcon(mime) {
   if (/pdf/.test(mime)) return '📄';
   if (/calendar|ics/.test(mime)) return '📅';
   if (/image/.test(mime)) return '🖼️';
   if (/zip|compressed/.test(mime)) return '🗜️';
   return '📎';
+}
+
+export const fmtBytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+
+// The files going *out* on this draft — the mirror of the .attach row above,
+// which is the incoming mail's. These ones exist on this machine and nowhere
+// else yet, so the chip opens the local copy rather than Gmail: the point of it
+// is to check you attached the screenshot you meant to before it leaves.
+function outboundAttachments(c, pending) {
+  const files = c.draft?.attachments || [];
+  if (!files.length && !pending) return '';
+  const chips = files.map((a) => `
+    <span class="chip">
+      <a href="/api/card/${c.id}/attach/${encodeURIComponent(a.name)}" target="_blank" rel="noopener">${attachIcon(a.type)} ${esc(a.name)}</a>
+      <span class="size">${fmtBytes(a.size)}</span>
+      ${pending ? `<button class="drop" data-attach-rm="${c.id}" data-name="${esc(a.name)}" title="remove ${esc(a.name)}">×</button>` : ''}
+    </span>`).join('');
+  const add = pending
+    ? `<label class="chip add" title="attach a file — or paste a screenshot into the draft">
+         📎 attach<input type="file" multiple data-attach="${c.id}">
+       </label>`
+    : '';
+  return `<div class="outbox">${chips}${add}</div>`;
 }
 
 // Is there a copy of this draft sitting in Gmail Drafts, and is it still the
@@ -108,6 +131,7 @@ export function cardHtml(c, smtpReady) {
         <div class="label">${isCompose ? 'draft email' : 'draft reply'}</div>
         ${recips}
         <div class="body" contenteditable="${pending}" data-card="${c.id}">${esc(c.draft.body)}</div>
+        ${outboundAttachments(c, pending)}
         ${c.status === 'pending' ? `
         <div class="tweak">
           <input type="text" data-tweak-input="${c.id}"

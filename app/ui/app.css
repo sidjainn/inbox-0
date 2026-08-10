@@ -239,7 +239,23 @@ header{padding-bottom:0;margin-bottom:0}
 #compose input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 #compose input::placeholder{color:var(--ink-faint)}
 #compose button{white-space:nowrap}
-#compose.busy input,#compose.busy button{opacity:.5;pointer-events:none}
+#compose.busy input,#compose.busy button,#compose.busy label{opacity:.5;pointer-events:none}
+/* the paperclip sits in the row, the staged files sit under it — chips there
+   would push the input around every time one was added */
+#compose-attach{display:flex;align-items:center;padding:0 11px;cursor:pointer;border:1px solid var(--edge);
+  border-radius:8px;background:var(--card);font-size:var(--t-small);transition:border-color .18s}
+#compose-attach:hover{border-color:var(--accent)}
+#compose-attach input{display:none}
+#compose-files{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 2px}
+#compose-files:empty,#compose-files[hidden]{display:none} /* as above: display:flex would beat [hidden] */
+#compose-files .chip{background:var(--card);padding-right:6px}
+#compose-files .chip .size{color:var(--ink-faint);font-family:var(--mono);font-size:var(--t-micro)}
+#compose-files .chip .drop{border:0;background:none;padding:0 3px;line-height:1;color:var(--ink-faint);
+  font-size:var(--t-small);cursor:pointer;transition:color .18s}
+#compose-files .chip .drop:hover{color:var(--accent)}
+
+/* where a dragged file would land */
+.dropping{outline:2px dashed var(--accent);outline-offset:4px;border-radius:10px}
 #compose-err{font-family:var(--sans);font-size:var(--t-tiny);color:var(--accent);min-height:15px}
 
 /* ---------- tabs ----------
@@ -370,6 +386,22 @@ header{padding-bottom:0;margin-bottom:0}
   transition:background .18s, box-shadow .18s}
 .draft .body[contenteditable="true"]:hover{background:var(--card)}
 .draft .body:focus{background:var(--card);box-shadow:0 0 0 3px var(--accent-soft)}
+
+/* what this draft will carry out. Sits inside the draft box, under the body,
+   because that is the order it happens in: write the mail, then attach to it.
+   Chips look like the incoming ones above deliberately — same object, opposite
+   direction — but they get a background, so a card holding both never leaves
+   you guessing which files are already yours. */
+.outbox{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}
+.outbox .chip{background:var(--card);padding-right:6px}
+.outbox .chip a{color:inherit;text-decoration:none;overflow-wrap:anywhere}
+.outbox .chip .size{color:var(--ink-faint);font-family:var(--mono);font-size:var(--t-micro)}
+.outbox .chip .drop{border:0;background:none;padding:0 3px;line-height:1;color:var(--ink-faint);
+  font-size:var(--t-small);cursor:pointer;transition:color .18s}
+.outbox .chip .drop:hover{color:var(--accent)}
+.outbox .add{cursor:pointer;border-style:dashed;color:var(--ink-faint)}
+.outbox .add:hover{border-style:solid}
+.outbox .add input{display:none}
 
 .tweak{display:flex;gap:8px;margin-top:11px}
 .tweak input{flex:1;font-family:var(--sans);font-size:var(--t-small);color:var(--ink);background:var(--card);

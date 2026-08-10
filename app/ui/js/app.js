@@ -4,7 +4,7 @@
 
 import { esc, ago, whenAgo, gutterFor } from './format.js';
 import { FM_FIELDS, splitFile, fmSet, fmKeys, mdToHtml, htmlToMd } from './markdown.js';
-import { cardHtml, openThreads } from './card.js';
+import { cardHtml, openThreads, attachIcon, fmtBytes } from './card.js';
 
 const $ = (s, el) => (el || document).querySelector(s);
 let lastPayload = '';
@@ -747,6 +747,7 @@ function render(state) {
   // these three are the app's own furniture, not the mail: the compose box and
   // the card list have nothing to say on any of them
   $('#compose').hidden = SIDE_TABS.includes(activeTab);
+  $('#compose-files').hidden = $('#compose').hidden;
   if (activeTab === 'setup') { $('#main').innerHTML = setupHtml(); return; }
   if (activeTab === 'memory') { renderMemory(); return; }
   if (activeTab === 'workflows') { renderWorkflows(); return; }
@@ -816,6 +817,97 @@ async function tweak(id) {
   poll(true); // force repaint — the tweak input still holds focus, which blocks a normal poll
 }
 
+// ---------- attachments on a draft ----------
+// Files ride up base64'd inside JSON rather than as multipart/form-data: the
+// server has exactly one body reader and one content type, and a screenshot is
+// not worth a second of each. The ceiling is the server's — repeated here only
+// so a 40MB video fails in the picker instead of after the upload.
+const ATTACH_MAX_BYTES = 10 * 1048576;   // one file
+const ATTACH_TOTAL_BYTES = 15 * 1048576; // everything on one email
+
+function fileBase64(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result).split(',')[1] || '');
+    fr.onerror = () => reject(fr.error || new Error('could not read that file'));
+    fr.readAsDataURL(file);
+  });
+}
+
+async function attach(id, files) {
+  const err = document.querySelector(`[data-err="${id}"]`);
+  if (err) err.textContent = '';
+  for (const file of files) {
+    if (file.size > ATTACH_MAX_BYTES) {
+      if (err) err.textContent = `✕ ${file.name} is ${(file.size / 1048576).toFixed(1)}MB — 10MB is the limit`;
+      continue;
+    }
+    let r;
+    try {
+      r = await fetch(`/api/card/${id}/attach`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: file.name, type: file.type, data: await fileBase64(file) }),
+      });
+    } catch { r = null; }
+    const out = r ? await r.json().catch(() => ({})) : {};
+    // stop at the first failure — the rest of a batch will hit the same limit
+    if (!r || !r.ok) {
+      if (err) err.textContent = '✕ ' + (out.error || 'could not attach that');
+      break;
+    }
+  }
+  poll(true);
+}
+
+async function detach(id, name) {
+  const r = await fetch(`/api/card/${id}/attach/remove`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  }).catch(() => null);
+  const out = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok) {
+    const err = document.querySelector(`[data-err="${id}"]`);
+    if (err) err.textContent = '✕ ' + (out.error || 'could not remove that');
+    return;
+  }
+  poll(true);
+}
+
+// Files staged against a compose that hasn't happened yet. They stay here, in
+// the page, until the instruction is sent: there is no card to own them and no
+// id to file them under, so nothing is uploaded and nothing has to be collected
+// if the user changes their mind. Closing the tab is the cleanup.
+let composeFiles = [];
+
+function renderComposeFiles() {
+  const box = $('#compose-files');
+  box.innerHTML = composeFiles.map((f, i) => `
+    <span class="chip">
+      <span>${attachIcon(f.type)} ${esc(f.name)}</span>
+      <span class="size">${fmtBytes(f.size)}</span>
+      <button class="drop" data-compose-rm="${i}" title="remove ${esc(f.name)}">×</button>
+    </span>`).join('');
+}
+
+// Same two limits the server enforces, checked here so an oversized file is
+// refused at the picker rather than after it has been read and base64'd.
+function stageComposeFiles(files) {
+  const err = $('#compose-err');
+  err.textContent = '';
+  for (const f of files) {
+    if (f.size > ATTACH_MAX_BYTES) {
+      err.textContent = `✕ ${f.name} is ${(f.size / 1048576).toFixed(1)}MB — 10MB is the limit`;
+      continue;
+    }
+    if (composeFiles.reduce((n, x) => n + x.size, 0) + f.size > ATTACH_TOTAL_BYTES) {
+      err.textContent = '✕ over the limit — 15MB of files per email';
+      break;
+    }
+    composeFiles.push(f);
+  }
+  renderComposeFiles();
+}
+
 async function compose() {
   const row = $('#compose');
   const input = $('#compose-input');
@@ -827,9 +919,15 @@ async function compose() {
   btn.classList.add('working');
   btn.textContent = 'composing…';
   err.textContent = '';
+  // the files go up with the instruction, in one request — the server writes
+  // them only once the card that owns them has an id
+  const files = [];
+  for (const f of composeFiles) {
+    files.push({ name: f.name, type: f.type, data: await fileBase64(f) });
+  }
   const r = await fetch('/api/compose', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ instruction }),
+    body: JSON.stringify({ instruction, files }),
   }).catch(() => null);
   const out = r ? await r.json().catch(() => ({})) : {};
   row.classList.remove('busy');
@@ -837,6 +935,8 @@ async function compose() {
   btn.textContent = 'compose';
   if (!r || !r.ok) { err.textContent = '✕ ' + (out.error || 'compose failed'); return; }
   input.value = '';
+  composeFiles = [];
+  renderComposeFiles();
   activeTab = 'todo'; // the new card lands in To do
   poll(true);
   // the card is prepended by date (now), so it renders at the top
@@ -938,8 +1038,99 @@ document.addEventListener('click', (e) => {
   if (wfToggle) return saveWorkflow(wfToggle.dataset.wfToggle, { enabled: wfToggle.dataset.enabled !== 'true' });
   const btn = e.target.closest('button[data-act]');
   if (btn) return act(btn.dataset.card, btn.dataset.act, btn);
+  const rmAttach = e.target.closest('button[data-attach-rm]');
+  if (rmAttach) return detach(rmAttach.dataset.attachRm, rmAttach.dataset.name);
+  const rmStaged = e.target.closest('button[data-compose-rm]');
+  if (rmStaged) {
+    composeFiles.splice(Number(rmStaged.dataset.composeRm), 1);
+    return renderComposeFiles();
+  }
   const tw = e.target.closest('button[data-tweak]');
   if (tw) tweak(tw.dataset.tweak);
+});
+
+// The file picker, and the way a screenshot actually gets attached: pasted
+// straight into the draft. The paste is swallowed rather than allowed through —
+// left alone the image also lands in the contenteditable as a data: URL, which
+// the next focusout would save into the body as text.
+document.addEventListener('change', (e) => {
+  const picker = e.target.closest?.('input[data-attach]');
+  if (picker?.files?.length) attach(picker.dataset.attach, [...picker.files]);
+  if (e.target.id === 'compose-file' && e.target.files.length) {
+    stageComposeFiles([...e.target.files]);
+    e.target.value = ''; // so picking the same file twice still fires a change
+  }
+});
+
+document.addEventListener('paste', (e) => {
+  const files = [...(e.clipboardData?.files || [])];
+  if (!files.length) return;
+  // On a draft the file uploads straight onto that card; on the compose box it
+  // waits for the instruction. Either way the paste is swallowed, or the image
+  // also lands in the field as a data: URL.
+  const body = e.target.closest?.('.draft .body[contenteditable="true"]');
+  if (body) {
+    e.preventDefault();
+    return attach(body.dataset.card, files);
+  }
+  if (e.target.id === 'compose-input') {
+    e.preventDefault();
+    stageComposeFiles(files);
+  }
+});
+
+// Dropping a file on a page navigates to it: the app is replaced by the PDF,
+// which is a worse outcome than nothing happening. So every drop carrying
+// files is swallowed and then aimed — onto a pending card it attaches to that
+// card's draft, anywhere else it stages on the compose box, which is the only
+// other thing a file can mean here. The target highlights, so which of the two
+// is about to happen is never a guess.
+let dropTarget = null;
+let dragging = false;
+
+function dropZone(e) {
+  const card = e.target.closest?.('article.card');
+  if (card?.querySelector('.draft .body[contenteditable="true"]')) return card;
+  const row = $('#compose');
+  return row.hidden ? null : row; // the side tabs have nothing to attach to
+}
+
+function markDrop(el) {
+  if (dropTarget === el) return;
+  dropTarget?.classList.remove('dropping');
+  dropTarget = el;
+  dropTarget?.classList.add('dropping');
+}
+
+// Only file drags. Dragging selected text into the tweak box still behaves the
+// way it does in any other text field.
+const dragHasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+
+document.addEventListener('dragover', (e) => {
+  if (!dragHasFiles(e)) return;
+  e.preventDefault(); // without this the drop event never fires
+  dragging = true;    // hold the repaint: the list must not reshuffle under the cursor
+  markDrop(dropZone(e));
+});
+
+document.addEventListener('dragleave', (e) => {
+  if (e.relatedTarget) return; // still somewhere inside the page
+  dragging = false;
+  markDrop(null);
+});
+
+document.addEventListener('dragend', () => { dragging = false; markDrop(null); });
+
+document.addEventListener('drop', (e) => {
+  if (!dragHasFiles(e)) return;
+  e.preventDefault();
+  dragging = false;
+  const zone = dropZone(e);
+  markDrop(null);
+  const files = [...(e.dataTransfer?.files || [])];
+  if (!zone || !files.length) return;
+  if (zone.id === 'compose') return stageComposeFiles(files);
+  attach(zone.querySelector('.draft .body[data-card]').dataset.card, files);
 });
 
 document.addEventListener('keydown', (e) => {
@@ -999,6 +1190,7 @@ async function poll(force) {
     const ae = document.activeElement;
     if (ae && (ae.isContentEditable || ae.matches?.('[data-tweak-input], input.recip, [data-wf-tweak-input], #wf-name, .wf-edit, [data-wf-field]'))) return;
     if (document.querySelector('.tweak.busy')) return;
+    if (dragging) return; // a file is mid-flight over the list; don't move it
   }
   // the setup screen changes without anything being clicked — a job finishing, a
   // connector check coming back — so follow it while it's open or working
